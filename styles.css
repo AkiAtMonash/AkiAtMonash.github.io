@@ -740,3 +740,25 @@ body.zooming #my-hand { z-index: 4300; }
 .cast-text.spell { border-color: rgba(36, 80, 160, 0.95); }
 .cast-text.impact { border-color: rgba(190, 30, 60, 0.95); }
 .cast-band.ability { background: linear-gradient(90deg, transparent, rgba(200, 140, 0, 0.92) 15%, rgba(200, 140, 0, 0.92) 85%, transparent); }
+
+/* 振り返り（?review=）: あなたの手は青、AIの手は金色の枠で示す */
+.card.review-want { outline: 3px solid #3d8be0; outline-offset: 2px; z-index: 9; }
+.card.review-got { outline: 3px solid #e8b84a; outline-offset: 2px; z-index: 10; }
+
+/* 振り返り: 手札を扇から平らに開いて、全員ぶん見えるようにする */
+body.review-mode #my-hand { bottom: 28px; }
+body.review-mode #my-hand .card { rotate: 0deg; translate: 0 0; }
+body.review-mode #my-hand .card:not(:first-child) { margin-left: 4px; }
+
+body.review-mode #my-hand .card { width: 66px; }
+body.review-mode #my-hand .card:not(:first-child) { margin-left: 7px; }
+.card.review-want { outline-width: 4px !important; outline-offset: 1px !important; }
+.card.review-got { outline-width: 4px !important; outline-offset: 1px !important; }
+.review-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 500;
+  display: flex; gap: 14px; align-items: center; justify-content: center; padding: 3px 14px;
+  background: rgba(10, 10, 14, .9); border-top: 1px solid #4a4a55; font-size: 12px; white-space: nowrap; overflow: hidden; }
+.review-bar .you { color: #8fc7ff; }
+.review-bar .ai { color: #ffcf6b; }
+.review-bar .idx { color: #999; }
+
+body.review-mode #my-hand .hand-row { transform: scale(.72); transform-origin: bottom center; }

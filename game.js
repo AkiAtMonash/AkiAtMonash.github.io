@@ -1,8 +1,11 @@
 // 画面は描くだけ。ルールの判断はすべてサーバー（engine.js）が行い、選択肢を prompt で送ってくる。
 // 左右に2つ並べる画面（self.html）では、どちらの席かを URL の seat で指定してつなぐ
 const SEAT = new URLSearchParams(location.search).get('seat');
+const REVIEW_URL = new URLSearchParams(location.search).get('review') || (document.documentElement.dataset.reviewMode ? '1' : null);
 const IN_PANE = SEAT === '0' || SEAT === '1';   // 左右に並べた片側の画面
-const socket = IN_PANE ? io({query: {seat: SEAT}}) : io();
+const socket = (REVIEW_URL || typeof io === 'undefined')
+    ? {emit() {}, on() {}, disconnect() {}, io: {on() {}}}
+    : (IN_PANE ? io({query: {seat: SEAT}}) : io());
 const $ = id => document.getElementById(id);
 let S = null;
 
@@ -11,7 +14,20 @@ const NEXT = {charge: 'チャージしない', main: 'アタックフェイズ�
 const TYPE = {monster: 'モンスター', spell: '魔法', item: 'アイテム', impact: '必殺技', flag: 'フラッグ'};
 
 const act = a => socket.emit('act', a);
-socket.on('state', s => { S = s; render(); });
+// 振り返り（?review=1 / ?review=/review/index.json / ?review=/review/state-011.json）は review.js が盤面を切り替える。サーバーにはつながない
+window.BF_REVIEW_HOST = {
+    setState(s) {
+        S = s;
+        document.body.classList.add('review-mode');
+        const bar = $('prompt-bar');
+        if (bar) bar.dataset.id = '';
+        render();
+    },
+    getState: () => S,
+};
+if (REVIEW_URL) {
+    socket.disconnect();
+} else socket.on('state', s => { S = s; render(); });
 // サーバーを再起動すると演出や質問の番号が0から数え直しになり、開いたままの画面では出なくなる。つなぎ直したら読み直す
 socket.io.on('reconnect', () => location.reload());
 
@@ -21,7 +37,7 @@ socket.io.on('reconnect', () => location.reload());
 // ?mode=bot / ?mode=self で来た画面は、選び終わったものとして閉じる。再読み込みするとまた選べる。
 // 左右に並べた片側の画面（?seat=0/1）も、選び終わったものとして扱う（読み直すたびに質問が出ないように）
 const MODE_QUERY = new URLSearchParams(location.search).get('mode');
-let modePicked = MODE_QUERY || (IN_PANE ? 'self' : '');
+let modePicked = REVIEW_URL || MODE_QUERY || (IN_PANE ? 'self' : '');
 let modeStep = modePicked ? 2 : 0;   // 0: 遊び方 1: ボット戦の見え方 2: 決まった
 if (MODE_QUERY) {
     // mode だけ消す（coach=1 は残す。画面の作りがコーチング用に変わるため）
@@ -86,6 +102,42 @@ function renderModeChoice() {
 let T = new Map();
 // 対抗を決めるときに、演出と質問の帯をどけて盤面を見られるようにする。質問はサーバーが待ったままなので、答えは送られない
 let peeking = false, handUp = false;
+// 高速操作モード（演出短縮・アタック確認省略・使えない対抗の自動パス）。URL ?fast=1 または localStorage で記憶
+let fastMode = new URLSearchParams(location.search).get('fast') === '1' || (() => { try { return localStorage.getItem('bf_fast') === '1'; } catch (e) { return false; } })();
+let autoPassTurn = null, autoPassedPromptId = null;
+let autoGaugeLeft = 0, autoGaugePromptId = null;
+const setFastMode = v => {
+    fastMode = !!v;
+    try { localStorage.setItem('bf_fast', fastMode ? '1' : '0'); } catch (e) {}
+    render();
+};
+function shouldAutoPassCounter(pr) {
+    if (!S || REVIEW_URL || S.me === -1 || !pr || peeking) return -1;
+    if (!/^対抗を使うかを決めよう/.test(pr.title || '')) return -1;
+    const passIdx = (pr.labels || []).findIndex(l => /^パス$/.test(l));
+    if (passIdx < 0) return -1;
+    if (autoPassTurn !== null && autoPassTurn === S.turnNo) return passIdx;
+    if (!fastMode) return -1;
+    const me = S.players[S.me];
+    const cands = [
+        ...(me.hand || []),
+        ...['left', 'center', 'right', 'item'].map(a => me.field[a]).filter(Boolean),
+        ...(me.sets || []),
+    ].filter(c => c.counter || (c.text || []).some(t => /【対抗】/.test(t)));
+    if (!cands.length) return passIdx;
+    if (!S.battle && /(開始時|終了時|バトルの後|スタンドの後)/.test(pr.title)) {
+        const hasNonBattle = cands.some(c => {
+            const tx = (c.text || []).join('');
+            return !/攻撃中|バトルしている|破壊される(時|場合)/.test(tx);
+        });
+        if (!hasNonBattle) return passIdx;
+    }
+    if (S.battle && S.battle.by === S.me) {
+        const hasOffense = cands.some(c => /攻撃力＋|破壊する/.test((c.text || []).join('')));
+        if (!hasOffense) return passIdx;
+    }
+    return -1;
+}
 const setPeeking = v => {
     if (peeking === v) return;
     peeking = v;
@@ -288,11 +340,24 @@ function showGaugePop(pr) {
     zone.append(label, stack, num);
     box.append(head, zone);
 
+    const topIdx = pr.targets.findIndex(t => t && t.gauge != null);
+    if (autoGaugeLeft > 0 && topIdx >= 0 && autoGaugePromptId !== pr.id) {
+        autoGaugeLeft--;
+        autoGaugePromptId = pr.id;
+        setTimeout(() => { if (S && S.prompt && S.prompt.id === pr.id) answer(topIdx); }, 40);
+    }
+    if (left >= 2 && topIdx >= 0) {
+        const bulk = document.createElement('button');
+        bulk.className = 'primary';
+        bulk.textContent = `上から残り${left}枚をまとめて払う`;
+        bulk.onclick = () => { autoGaugeLeft = left - 1; autoGaugePromptId = pr.id; answer(topIdx); };
+        box.append(bulk);
+    }
     const ci = pr.labels.findIndex(l => /キャンセル/.test(l));
     if (ci >= 0) {
         const b = document.createElement('button');
         b.textContent = 'キャンセル';
-        b.onclick = () => answer(ci);
+        b.onclick = () => { autoGaugeLeft = 0; answer(ci); };
         box.append(b);
     }
     el.append(box);
@@ -390,7 +455,7 @@ function side(p, el, mine) {
         tiles[a].addEventListener('click', e => { e.stopPropagation(); answer(T.get(k)); }, true);
     }
     // 置き場の位置は styles.css の grid-template-areas で決める（公式プレイマットの配置。相手側は180度回した点対称の形）
-    for (const k in tiles) { tiles[k].style.gridArea = k; el.append(tiles[k]); }
+    for (const k in tiles) { tiles[k].style.gridArea = k; tiles[k].dataset.area = k; tiles[k].dataset.side = mine ? 'me' : 'opp'; el.append(tiles[k]); }
     el.classList.toggle('active-turn', S.turn === p.i);
 }
 
@@ -432,9 +497,11 @@ function showPrompt(pr) {
         if (onField(i)) return;
         const b = document.createElement('button');
         b.textContent = pr.title === 'ジャンケン' ? `${HAND[i]}\n${l}` : l;
+        b.dataset.promptIdx = String(i);
         b.className = /キャンセル|パス|もどる/.test(l) ? '' : 'primary';
         // 押したら選んだボタンを光らせ、ほかは押せなくする（相手の選択を待つあいだも、選べたことが分かるように）
         b.onclick = () => {
+            if (REVIEW_URL) return;
             answer(i);
             for (const x of box.querySelectorAll('button')) x.disabled = true;
             b.classList.add('chosen');
@@ -442,7 +509,7 @@ function showPrompt(pr) {
         };
         box.append(b);
     });
-    // 対抗を決める質問には、演出と帯をどけて盤面を見るボタンと、手札を広げるボタンを添える
+    // 対抗を決める質問には、演出と帯をどけて盤面を見るボタンと、手札を広げるボタン・このターン全部パスを添える
     if (/対抗/.test(pr.title)) {
         const tools = document.createElement('div');
         tools.className = 'prompt-tools';
@@ -450,6 +517,13 @@ function showPrompt(pr) {
         look.textContent = '盤面を見る';
         look.onclick = () => setPeeking(true);
         tools.append(look, handToggle());
+        const passIdx = pr.labels.findIndex(l => /^パス$/.test(l));
+        if (passIdx >= 0) {
+            const skip = document.createElement('button');
+            skip.textContent = 'このターン全部パス';
+            skip.onclick = () => { autoPassTurn = S.turnNo; answer(passIdx); };
+            tools.append(skip);
+        }
         const head = document.createElement('div');
         head.className = 'prompt-head';
         head.append(title, tools);
@@ -462,7 +536,7 @@ function showPrompt(pr) {
 // カードの選択肢（コール・キャスト・チャージなど）は、アップにしたカードの下に並べる。取り消しは「戻る」と表示する
 let zoomCard = null;
 let soulListOpen = false;   // ソウル一覧を出している間は、質問のカードのアップを閉じておく
-const zoomPrompt = () => S.prompt && S.prompt.card && !S.prompt.targets.some(Boolean) ? S.prompt : null;
+const zoomPrompt = () => !REVIEW_URL && S.prompt && S.prompt.card && !S.prompt.targets.some(Boolean) ? S.prompt : null;
 function openZoom(c) { zoomCard = c; $('zoom').dataset.key = ''; renderZoom(); }
 function closeZoom() { zoomCard = null; renderZoom(); }
 // 質問で送られてくるカードにはソウルの中身が付いていない。盤面の同じカード（uid）から中身を借りる
@@ -516,9 +590,10 @@ function switchTo(c, onTap) {
     setTimeout(() => onTap(c), 120);  // 取り消しの処理が終わってから次のカードを送る
 }
 
-// 画面だけで出す確認（サーバーには送らない）。アタックの押し間違いを防ぐ
+// 画面だけで出す確認（サーバーには送らない）。アタックの押し間違いを防ぐ（高速モード時は即アタック）
 let localConfirm = null;
 function confirmAttack(name, go) {
+    if (fastMode) { go(); return; }
     localConfirm = {title: `${name}にアタックする？`, go};
     render();
 }
@@ -668,8 +743,8 @@ async function showFx(f) {
         el.style.left = `${r.left + r.width / 2}px`;
         el.style.top = `${r.top + r.height / 2}px`;
         layer.append(el);
-        setTimeout(() => el.remove(), 1400);
-        return wait(500);
+        setTimeout(() => el.remove(), fastMode ? 450 : 1400);
+        return wait(fastMode ? 120 : 500);
     } else if (f.kind === 'janken') {
         // 自分の手を左、相手の手を右に並べ、自分から見た勝ち負けを大きく出す（観戦者には P1・P2 の手）
         const me = S.me === 1 ? 1 : 0, mine = f.hands[me], theirs = f.hands[1 - me];
@@ -678,18 +753,18 @@ async function showFx(f) {
         el.innerHTML = `<div class="janken-hands"><div><small>${S.me === -1 ? 'P1' : '自分'}</small><span>${HAND[mine]}</span></div>`
             + `<b>VS</b><div><small>${S.me === -1 ? 'P2' : '相手'}</small><span>${HAND[theirs]}</span></div></div><div class="janken-result">${result}</div>`;
         layer.append(el);
-        await wait(1900);
+        await wait(fastMode ? 500 : 1900);
         el.remove();
         return;
     } else if (f.kind === 'chat') {
         el.className = 'fx-chat';
         el.textContent = `${f.by}「${f.text}」`;
         layer.append(el);
-        setTimeout(() => el.remove(), 2500);
+        setTimeout(() => el.remove(), fastMode ? 1200 : 2500);
         return;
     } else return;
     layer.append(el);
-    await wait(f.kind === 'phase' || f.kind === 'turnend' ? 900 : 1100);
+    await wait(fastMode ? (f.kind === 'phase' || f.kind === 'turnend' ? 180 : 220) : (f.kind === 'phase' || f.kind === 'turnend' ? 900 : 1100));
     el.remove();
 }
 
@@ -726,7 +801,7 @@ function fly(el, from, ghost) {
     el.style.visibility = 'hidden';
     const sx = from.width / to.width || 1, sy = from.height / to.height || 1;
     g.animate([{transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${sx}, ${sy})`}, {transform: 'none'}],
-        {duration: 450, easing: 'cubic-bezier(.2, .7, .3, 1)'}).onfinish = () => { g.remove(); el.style.visibility = ''; };
+        {duration: fastMode ? 120 : 450, easing: 'cubic-bezier(.2, .7, .3, 1)'}).onfinish = () => { g.remove(); el.style.visibility = ''; };
 }
 function animateMoves(before) {
     const counts = S.players.map(p => ({hand: p.handCount, gauge: p.gauge, drop: p.drop.length}));
@@ -861,7 +936,15 @@ function render() {
     undo.innerHTML = '';
     if (S.canUndo) { const b = document.createElement('button'); b.textContent = '1手戻す'; b.onclick = () => act({t: 'undo'}); undo.append(b); }
     if (myTurn && S.over === null && NEXT[S.phase]) {
-        btn(NEXT[S.phase], () => act({t: 'next'}), S.phase === 'attack' && S.sel.length ? '' : 'primary');
+        const b = document.createElement('button');
+        b.textContent = NEXT[S.phase];
+        b.className = S.phase === 'attack' && S.sel.length ? '' : 'primary';
+        b.dataset.action = 'next';
+        b.onclick = () => { if (!REVIEW_URL) act({t: 'next'}); };
+        btns.append(b);
+    }
+    if (!REVIEW_URL && S.me !== -1) {
+        btn(fastMode ? '高速:ON' : '高速', () => setFastMode(!fastMode), fastMode ? 'on' : '');
     }
     // 「新しいゲーム」はめったに使わず押し間違えると困るので、ログと一緒に「メニュー」の引き出しに入れる
     btn('メニュー', e => { document.body.classList.toggle('log-open'); e.currentTarget.classList.toggle('on'); }, document.body.classList.contains('log-open') ? 'on' : '');
@@ -899,16 +982,110 @@ function render() {
     renderResult();
     animateMoves(before);
 
+    if (autoPassTurn !== null && autoPassTurn !== S.turnNo) autoPassTurn = null;
     if (localConfirm && (S.prompt || S.turn !== S.me || S.phase !== 'attack' || !S.sel.length)) localConfirm = null;  // 場面が変わったら確認は取り下げる
     // 質問が終わったら、盤面を見るモードと広げた手札を元に戻す
-    if (!S.prompt) { if (peeking) setPeeking(false); if (handUp) setHandUp(false); }
+    if (!S.prompt) { if (peeking) setPeeking(false); if (handUp) setHandUp(false); autoGaugeLeft = 0; }
     // ゲージを選ぶ質問は、盤面のゲージゾーンを大きくしたポップアップで選ばせる（帯は出さない）
     const gp = gaugePickPrompt(S.prompt);
     if (gp && !peeking) { hidePrompt(); showGaugePop(gp); }
     else {
+        autoGaugeLeft = 0;
         hideGaugePop();
-        if (S.prompt && !zoomPrompt()) showPrompt(S.prompt); else if (localConfirm) showLocalConfirm(); else hidePrompt();
+        if (S.prompt && !zoomPrompt()) {
+            const autoIdx = shouldAutoPassCounter(S.prompt);
+            if (autoIdx >= 0 && autoPassedPromptId !== S.prompt.id) {
+                const pid = S.prompt.id;
+                autoPassedPromptId = pid;
+                setTimeout(() => { if (S && S.prompt && S.prompt.id === pid) answer(autoIdx); }, 50);
+            }
+            showPrompt(S.prompt);
+        } else if (localConfirm) showLocalConfirm(); else hidePrompt();
     }
     renderZoom();
     renderModeChoice();
+    if (window.BF_REVIEW && window.BF_REVIEW.afterRender) window.BF_REVIEW.afterRender(S);
+    else markReview();
+    if (!REVIEW_URL) autoPass();
+}
+
+// PC操作を速くするキーボード操作（Space: 対抗パス／アタック確定、Enter: 主ボタン／次フェイズ、Esc: キャンセル・戻る、1〜9: 選択肢）
+document.addEventListener('keydown', e => {
+    if (!S || REVIEW_URL || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const zoomActive = $('zoom') && $('zoom').classList.contains('active');
+    const barActive = $('prompt-bar') && $('prompt-bar').classList.contains('active');
+    const gpActive = $('gauge-pop') && $('gauge-pop').classList.contains('active');
+    const clickMatch = (sel, re) => {
+        const b = [...document.querySelectorAll(sel)].find(x => !x.disabled && (!re || re.test(x.textContent)));
+        if (b) { e.preventDefault(); b.click(); return true; }
+        return false;
+    };
+    if (e.key === 'Escape') {
+        if (zoomActive) return clickMatch('#zoom-buttons button', /戻る|キャンセル/);
+        if (gpActive) return clickMatch('#gauge-pop button', /キャンセル/);
+        if (barActive) return clickMatch('#prompt-bar .prompt-buttons button', /キャンセル|パス|もどる|移動しない/);
+        return;
+    }
+    if (e.key === ' ' || e.code === 'Space') {
+        if (barActive && clickMatch('#prompt-bar .prompt-buttons button', /^パス$|^アタック$/)) return;
+        return;
+    }
+    if (e.key === 'Enter') {
+        if (zoomActive) return clickMatch('#zoom-buttons button.primary');
+        if (gpActive) return clickMatch('#gauge-pop button.primary');
+        if (barActive) return clickMatch('#prompt-bar .prompt-buttons button.primary');
+        if (!zoomActive && !barActive && !gpActive) return clickMatch('#buttons button.primary');
+        return;
+    }
+    if (/^[1-9]$/.test(e.key)) {
+        const idx = +e.key - 1;
+        const list = zoomActive ? document.querySelectorAll('#zoom-buttons button')
+            : barActive ? document.querySelectorAll('#prompt-bar .prompt-buttons button') : [];
+        if (list[idx] && !list[idx].disabled) { e.preventDefault(); list[idx].click(); }
+    }
+});
+
+// 振り返りの画面で、あなたとAIが選んだカードに色の枠を付ける（同じ名前が複数あれば、そのすべて）
+function markReview() {
+    if (!S || !S.review) return;
+    const mark = (name, cls) => {
+        if (!name) return;
+        document.querySelectorAll('.card').forEach(e => {
+            const n = e.querySelector('.card-name');
+            if (n && n.textContent === name) e.classList.add(cls);
+        });
+    };
+    mark(S.review.wantName, 'review-want');
+    mark(S.review.gotName, 'review-got');
+}
+
+function showReviewBar() {
+    if (!S || !S.review) return;
+    const bar = document.createElement('div');
+    bar.className = 'review-bar';
+    const you = document.createElement('span');
+    you.className = 'you';
+    you.textContent = `あなた: ${S.review.want}`;
+    const ai = document.createElement('span');
+    ai.className = 'ai';
+    ai.textContent = `AI: ${S.review.got}`;
+    const idx = document.createElement('span');
+    idx.className = 'idx';
+    idx.textContent = `${S.review.k + 1} / ${S.review.total}`;
+    bar.append(you, ai, idx);
+    document.body.append(bar);
+}
+
+// 選択肢が1つだけの確認（「パス」だけ等）は、押さなくても自動で答える。
+// 【対抗】の質問は、使える対抗がないときエンジン側が出さない。
+let autoPassId = null;
+function autoPass() {
+    if (!S || !S.prompt || !S.prompt.labels || S.prompt.labels.length !== 1) return;
+    if (autoPassId === S.prompt.id) return;
+    autoPassId = S.prompt.id;
+    setTimeout(() => {
+        if (S && S.prompt && S.prompt.id === autoPassId) act({t: 'answer', id: S.prompt.id, i: 0});
+    }, 150);
 }

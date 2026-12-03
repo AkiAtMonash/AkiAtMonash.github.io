@@ -1,0 +1,605 @@
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+/* Hallmark · genre: atmospheric · macrostructure: Workbench · theme: Midnight · enrichment: none · nav: N9 · footer: Ft2 */
+/* 振り返り画面（?review= / review.html）専用スタイル — Pixel 9a 縦1画面完結ワークベンチ */
+
+:root {
+    --rv-bg: #0c0e14;
+    --rv-surface: #141722;
+    --rv-surface-2: #1c2030;
+    --rv-surface-3: #252a3d;
+    --rv-border: #2c3248;
+    --rv-border-strong: #3f4766;
+    --rv-ink: #eef1f8;
+    --rv-ink-soft: #b6bdd1;
+    --rv-ink-muted: #7f88a3;
+    --rv-blue: #4c9aff;
+    --rv-blue-soft: rgba(76, 154, 255, 0.16);
+    --rv-blue-glow: rgba(76, 154, 255, 0.55);
+    --rv-gold: #f0b849;
+    --rv-gold-soft: rgba(240, 184, 73, 0.16);
+    --rv-gold-glow: rgba(240, 184, 73, 0.55);
+    --rv-green: #3ecf8e;
+    --rv-green-ink: #07261a;
+    --rv-danger: #f06565;
+    --rv-shadow: rgba(6, 8, 14, 0.78);
+    --rv-font-sans: 'Rajdhani', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', sans-serif;
+    --rv-panel-w: 400px;
+}
+
+html.review-mode,
+body.review-mode {
+    overflow-x: clip;
+    background: var(--rv-bg);
+    color: var(--rv-ink);
+    font-family: var(--rv-font-sans);
+}
+
+body.review-mode #coach-fab,
+body.review-mode #coach-panel,
+body.review-mode #side-panel,
+body.review-mode #opponent-hand,
+body.review-mode #fx-layer {
+    display: none !important;
+}
+
+/* ===== 共通: 盤面上の青枠（AI）・金枠（ボット）・一致枠 ===== */
+.card.review-want,
+.mat-tile.review-tile-want,
+button.review-btn-want {
+    outline: 3px solid var(--rv-blue) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 2px var(--rv-shadow), 0 0 14px var(--rv-blue-glow) !important;
+    z-index: 12;
+}
+.card.review-got,
+.mat-tile.review-tile-got,
+button.review-btn-got {
+    outline: 3px solid var(--rv-gold) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 2px var(--rv-shadow), 0 0 14px var(--rv-gold-glow) !important;
+    z-index: 13;
+}
+.card.review-both,
+.mat-tile.review-tile-both,
+button.review-btn-both {
+    outline: 3px solid var(--rv-blue) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 5px var(--rv-gold), 0 0 16px var(--rv-gold-glow) !important;
+    z-index: 14;
+}
+.mat-tile.review-tile-want { background: var(--rv-blue-soft) !important; }
+.mat-tile.review-tile-got { background: var(--rv-gold-soft) !important; }
+.mat-tile.review-tile-both { background: linear-gradient(135deg, var(--rv-blue-soft), var(--rv-gold-soft)) !important; }
+
+.rv-tag {
+    position: absolute;
+    top: -9px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1.25;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 30;
+    box-shadow: 0 2px 6px var(--rv-shadow);
+}
+.rv-tag.want { background: var(--rv-blue); color: var(--rv-ink); }
+.rv-tag.got { background: var(--rv-gold); color: var(--rv-bg); }
+.rv-tag.both { background: linear-gradient(90deg, var(--rv-blue) 50%, var(--rv-gold) 50%); color: var(--rv-ink); }
+
+#review-arrow-layer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 410;
+    overflow: visible;
+}
+
+/* ===== 盤面のクリーン化（ターン数・メニュー等を出さない） ===== */
+body.review-mode #header-bar {
+    display: none;
+}
+body.review-mode.has-next-mark #header-bar {
+    display: flex;
+    position: fixed;
+    top: 44px;
+    right: 8px;
+    z-index: 380;
+    background: transparent;
+    padding: 0;
+}
+body.review-mode.has-next-mark #header-bar #phase-indicator,
+body.review-mode.has-next-mark #header-bar #undo-slot,
+body.review-mode.has-next-mark #header-bar #buttons button:not([data-action="next"]) {
+    display: none !important;
+}
+body.review-mode.has-next-mark #header-bar #buttons button[data-action="next"] {
+    min-height: 28px;
+    padding: 2px 10px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+/* プロンプトバーは盤面中央にコンパクトに浮かせる（縦高さを消費しない） */
+body.review-mode #prompt-bar {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: auto;
+    transform: none;
+    width: auto;
+    z-index: 360;
+    background: rgba(14, 17, 26, 0.94);
+    border: 1px solid var(--rv-border-strong);
+    border-radius: 10px;
+    padding: 5px 8px;
+    box-shadow: 0 8px 24px var(--rv-shadow);
+}
+body.review-mode #prompt-bar .prompt-title {
+    font-size: 11px;
+    margin-bottom: 4px;
+    color: var(--rv-ink-soft);
+    font-style: normal;
+}
+body.review-mode #prompt-bar .prompt-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    justify-content: center;
+}
+body.review-mode #prompt-bar .prompt-buttons button {
+    position: relative;
+    cursor: default;
+    min-height: 28px;
+    padding: 3px 9px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+/* 手札は平らに開いて全カードを視認可能にする */
+body.review-mode #my-hand {
+    position: static;
+    pointer-events: auto;
+    padding: 2px 4px;
+    margin: 0 auto;
+    background: none;
+    border: none;
+    box-shadow: none;
+}
+body.review-mode #my-hand .hand-row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 4px;
+}
+body.review-mode #my-hand .card {
+    rotate: 0deg;
+    translate: 0 0;
+    margin-left: 0 !important;
+    box-shadow: 0 2px 8px var(--rv-shadow);
+}
+
+/* ===== モバイル（Pixel 9a 縦1画面完結: 320px〜959px） ===== */
+html.review-mode {
+    --cwb: clamp(30px, min(calc((100vw - 24px) / 6.3), calc((100dvh - 404px) / 8.8)), 60px);
+}
+
+body.review-mode {
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* 1. 上部コンパクトバー（38px） */
+#rv-topbar {
+    flex: none;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    background: var(--rv-surface);
+    border-bottom: 1px solid var(--rv-border);
+    z-index: 460;
+}
+.rv-phase-chip {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    background: var(--rv-surface-3);
+    border: 1px solid var(--rv-border-strong);
+    color: var(--rv-ink);
+    white-space: nowrap;
+}
+.rv-top-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--rv-ink-soft);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.rv-step-nav {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.rv-step-btn {
+    min-height: 28px;
+    min-width: 30px;
+    padding: 0 7px;
+    font-size: 13px;
+    font-weight: 800;
+    border-radius: 7px;
+    background: var(--rv-surface-2);
+    border: 1px solid var(--rv-border);
+    color: var(--rv-ink);
+    white-space: nowrap;
+}
+.rv-step-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+.rv-step-count {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--rv-ink-soft);
+    min-width: 34px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+/* 2. 盤面ステージ（残り高さを自動占有・スクロールなし） */
+body.review-mode #app {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 3px 4px 2px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    overflow: hidden;
+}
+body.review-mode #game-container {
+    flex: none;
+    padding: 2px;
+    border-width: 2px;
+    border-radius: 10px;
+}
+body.review-mode .player-field {
+    gap: 2px;
+    padding: 1px;
+}
+body.review-mode #center-divider {
+    margin: 2px 0;
+    min-height: 6px;
+    padding-top: 0;
+}
+body.review-mode .zone-label {
+    font-size: 8px;
+}
+body.review-mode .life-display {
+    font-size: clamp(16px, 4.5vw, 24px);
+}
+body.review-mode #my-hand .card {
+    --cw: clamp(32px, calc(var(--cwb) * 1.02), 54px);
+    width: var(--cw);
+    height: calc(var(--cw) * 1.42);
+}
+
+/* 3. 下部レビューパネル（比較カード + 判定ドック） */
+#review-panel {
+    flex: none;
+    background: var(--rv-surface);
+    border-top: 1px solid var(--rv-border);
+    padding: 6px 8px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 450;
+}
+
+.rv-compare {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.rv-move-card {
+    background: var(--rv-surface-2);
+    border: 1px solid var(--rv-border);
+    border-left-width: 4px;
+    border-radius: 8px;
+    padding: 5px 8px;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.rv-move-card.ai { border-left-color: var(--rv-blue); }
+.rv-move-card.bot { border-left-color: var(--rv-gold); }
+.rv-move-card:active { background: var(--rv-surface-3); }
+
+.rv-move-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+}
+.rv-badge {
+    flex: none;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.rv-badge.ai { background: var(--rv-blue); color: var(--rv-ink); }
+.rv-badge.bot { background: var(--rv-gold); color: var(--rv-bg); }
+
+.rv-move-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--rv-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.rv-reason {
+    margin: 2px 0 0;
+    font-size: 11.5px;
+    line-height: 1.38;
+    color: var(--rv-ink-soft);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* 4. 判定ボタン + コメント + 送信バー */
+.rv-verdicts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+}
+.rv-vbtn {
+    min-height: 36px;
+    padding: 0 4px;
+    font-size: 11px;
+    font-weight: 800;
+    border-radius: 8px;
+    background: var(--rv-surface-2);
+    border: 1px solid var(--rv-border);
+    color: var(--rv-ink-soft);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.rv-vbtn.active {
+    background: var(--rv-blue-soft);
+    border-color: var(--rv-blue);
+    color: var(--rv-ink);
+}
+.rv-vbtn[data-verdict="bot_right"].active {
+    background: var(--rv-gold-soft);
+    border-color: var(--rv-gold);
+    color: var(--rv-ink);
+}
+
+.rv-input-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.rv-comment-input {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: var(--rv-bg);
+    border: 1px solid var(--rv-border);
+    color: var(--rv-ink);
+    font-family: var(--rv-font-sans);
+    font-size: 12px;
+}
+.rv-comment-input:focus {
+    outline: none;
+    border-color: var(--rv-blue);
+}
+.rv-save-dot {
+    flex: none;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--rv-ink-muted);
+    white-space: nowrap;
+}
+.rv-save-dot.saved { color: var(--rv-green); }
+
+.rv-cta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.rv-progress-text {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--rv-ink-muted);
+    white-space: nowrap;
+}
+.rv-submit-btn {
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    background: var(--rv-green);
+    border: 1px solid var(--rv-green);
+    color: var(--rv-green-ink);
+    white-space: nowrap;
+}
+.rv-submit-btn:hover {
+    filter: brightness(1.06);
+}
+
+/* 詳細モーダル（長文タップ時・送信確認シート） */
+.rv-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--rv-shadow);
+    z-index: 600;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 12px;
+    overflow: hidden;
+}
+.rv-modal-sheet {
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    background: var(--rv-surface);
+    border: 1px solid var(--rv-border-strong);
+    border-radius: 14px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    color: var(--rv-ink);
+}
+.rv-modal-title {
+    flex: none;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 800;
+    font-style: normal;
+}
+.rv-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--rv-ink-soft);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.rv-summary-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.rv-summary-list li {
+    flex: none;
+    background: var(--rv-surface-2);
+    border: 1px solid var(--rv-border);
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 12px;
+    line-height: 1.4;
+}
+.rv-modal-actions {
+    flex: none;
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
+.rv-btn-ghost {
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    background: var(--rv-surface-2);
+    border: 1px solid var(--rv-border);
+    color: var(--rv-ink-soft);
+    white-space: nowrap;
+}
+
+/* ===== デスクトップ（>= 60rem / 960px）: 左右2カラムのワークベンチ ===== */
+@media (min-width: 60rem) {
+    html.review-mode {
+        --cwb: clamp(38px, min(calc((100vw - 440px) / 6.0), calc((100dvh - 150px) / 7.8)), 118px);
+    }
+    body.review-mode {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) var(--rv-panel-w);
+        grid-template-rows: 42px minmax(0, 1fr);
+        grid-template-areas:
+            "top  panel"
+            "app  panel";
+    }
+    #rv-topbar {
+        grid-area: top;
+        height: 42px;
+        padding: 0 14px;
+    }
+    body.review-mode #app {
+        grid-area: app;
+        padding: 8px 14px;
+    }
+    #review-panel {
+        grid-area: panel;
+        border-top: none;
+        border-left: 1px solid var(--rv-border);
+        padding: 14px;
+        gap: 12px;
+        overflow-y: auto;
+        justify-content: space-between;
+    }
+    body.review-mode #prompt-bar {
+        left: 16px;
+        right: calc(var(--rv-panel-w) + 16px);
+    }
+    body.review-mode.has-next-mark #header-bar {
+        right: calc(var(--rv-panel-w) + 14px);
+    }
+    .rv-reason {
+        -webkit-line-clamp: 6;
+        font-size: 13px;
+    }
+    .rv-move-name {
+        font-size: 14px;
+    }
+    .rv-modal-backdrop {
+        align-items: center;
+    }
+    .rv-modal-sheet {
+        max-width: 440px;
+        max-height: 82dvh;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rv-move-card,
+    .rv-submit-btn {
+        transition: none;
+    }
+}
