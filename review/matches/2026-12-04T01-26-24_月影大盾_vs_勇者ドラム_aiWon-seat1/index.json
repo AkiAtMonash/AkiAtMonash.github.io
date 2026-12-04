@@ -1,0 +1,103 @@
+{
+ "reviewId": "2026-12-04T01-26-24_月影大盾_vs_勇者ドラム_aiWon-seat1",
+ "generatedAt": "2026-12-04T01:35:08.692Z",
+ "file": "2026-12-04T01-26-24_月影大盾_vs_勇者ドラム_aiWon.jsonl.gz",
+ "decks": [
+  "勇者ドラム",
+  "月影大盾"
+ ],
+ "seat": 1,
+ "seatLabel": "2P",
+ "actorLabel": "AI",
+ "counts": {
+  "major": 6,
+  "diff": 9,
+  "all": 88
+ },
+ "scenes": [
+  {
+   "k": 0,
+   "file": "state-000.json",
+   "turn": 1,
+   "phase": "charge",
+   "phaseLabel": "チャージ",
+   "promptTitle": null,
+   "want": "電子忍者 紫電",
+   "got": "うつせみの術",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "選ぶカードの種類が違う（monster vs spell）",
+   "error": false
+  },
+  {
+   "k": 13,
+   "file": "state-013.json",
+   "turn": 1,
+   "phase": "attack",
+   "phaseLabel": "アタック",
+   "promptTitle": null,
+   "want": "月影 大盾",
+   "got": "次へ（フェイズ終了）",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "行動を続けるかフェイズを終えるかで判断が分かれた",
+   "error": false
+  },
+  {
+   "k": 30,
+   "file": "state-030.json",
+   "turn": 3,
+   "phase": "attack",
+   "phaseLabel": "アタック",
+   "promptTitle": null,
+   "want": "疾風剣 巻嵐",
+   "got": "月影 大盾",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "選ぶカードの種類が違う（item vs monster）",
+   "error": false
+  },
+  {
+   "k": 80,
+   "file": "state-080.json",
+   "turn": 6,
+   "phase": "attack",
+   "phaseLabel": "アタック",
+   "promptTitle": "対抗を使うかを決めよう！（相手のアタックフェイズ開始時）",
+   "want": "「対抗」",
+   "got": "「パス」",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "重要な判断（対抗を使うかを決めよう！（相手のアタックフェイズ開始時））で選択が分かれた",
+   "error": false
+  },
+  {
+   "k": 81,
+   "file": "state-081.json",
+   "turn": 6,
+   "phase": "attack",
+   "phaseLabel": "アタック",
+   "promptTitle": "使う【対抗】を選ぼう！",
+   "want": "「忍法 蛇睨み」",
+   "got": "「キャンセル」",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "重要な判断（使う【対抗】を選ぼう！）で選択が分かれた",
+   "error": false
+  },
+  {
+   "k": 83,
+   "file": "state-083.json",
+   "turn": 7,
+   "phase": "charge",
+   "phaseLabel": "チャージ",
+   "promptTitle": null,
+   "want": "次へ（フェイズ終了）",
+   "got": "うつせみの術",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "行動を続けるかフェイズを終えるかで判断が分かれた",
+   "error": false
+  }
+ ]
+}
