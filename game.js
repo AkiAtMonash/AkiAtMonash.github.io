@@ -476,6 +476,21 @@ function hand(el, p, mine) {
     el.append(row);
 }
 
+// 「AI強化・3日前」の日付部分。今日・昨日・N日前で出す
+function strengthDays(iso) {
+    const d = new Date(`${iso}T00:00:00`);
+    if (isNaN(d)) return '';
+    const start = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const n = Math.round((start(new Date()) - start(d)) / 86400000);
+    return n <= 0 ? '今日' : n === 1 ? '昨日' : `${n}日前`;
+}
+// デッキ選択の質問で、そのデッキを最後に強化した日を返す（それ以外の質問では空）
+function deckStrengthOf(pr, label) {
+    if (!/デッキを選ぶ/.test(pr.title || '') || !S || !S.deckStrength) return '';
+    for (const name in S.deckStrength) if (label.startsWith(`${name}（`)) return strengthDays(S.deckStrength[name]);
+    return '';
+}
+
 // ===== 質問 =====
 // 3DS版と同じく盤面を隠さないよう、質問は画面の上に帯で出す。カードの詳細は詳細欄に出し、そのカードは黄色く光らせる
 function showPrompt(pr) {
@@ -496,9 +511,22 @@ function showPrompt(pr) {
     pr.labels.forEach((l, i) => {
         if (onField(i)) return;
         const b = document.createElement('button');
-        b.textContent = pr.title === 'ジャンケン' ? `${HAND[i]}\n${l}` : l;
+        if (pr.title === 'ジャンケン') b.textContent = `${HAND[i]}\n${l}`;
+        if (/デッキを選ぶ/.test(pr.title || '')) b.classList.add('deck-choice');
+        const strength = deckStrengthOf(pr, l);
+        if (strength) {
+            // デッキ選択だけ、右端に「AI強化・〇日前」を出す（名前は左、タグは右）
+            b.classList.add('deck-tag-btn');
+            const name = document.createElement('span');
+            name.className = 'deck-name';
+            name.textContent = l;
+            const tag = document.createElement('span');
+            tag.className = 'deck-tag';
+            tag.textContent = `AI強化・${strength}`;
+            b.append(name, tag);
+        } else if (!b.textContent) b.textContent = l;
         b.dataset.promptIdx = String(i);
-        b.className = /キャンセル|パス|もどる/.test(l) ? '' : 'primary';
+        if (!/キャンセル|パス|もどる/.test(l)) b.classList.add('primary');
         // 押したら選んだボタンを光らせ、ほかは押せなくする（相手の選択を待つあいだも、選べたことが分かるように）
         b.onclick = () => {
             if (REVIEW_URL) return;
@@ -704,10 +732,21 @@ function faceoff(b) {
 
 // ===== 帯・カットイン・ダメージの演出（engine の fx を順に流す） =====
 let fxSeen = null, fxBusy = false;
+let undoSeen = 0;
 const HAND = ['✊', '✌️', '✋'];  // ジャンケンの手（グー・チョキ・パー）
 const fxQueue = [];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 function queueFx() {
+    // 1手戻したら、戻す前に流れ始めた演出（攻撃・ダメージ・コール）は捨てる。
+    // 演出の番号はサーバー側で戻さないので、このあと進めた分は普通に流れる。
+    // 「このターンは対抗をパス」「ゲージをまとめて払う」の自動選択も取り消す
+    // （戻したのに自動でパスされて、対抗を使えないように見えるのを防ぐ）
+    if (S.undoSeq && S.undoSeq !== undoSeen) {
+        undoSeen = S.undoSeq;
+        fxQueue.length = 0;
+        autoPassTurn = null; autoPassedPromptId = null;
+        autoGaugeLeft = 0; autoGaugePromptId = null;
+    }
     if (fxSeen === null) { fxSeen = S.fx.length ? S.fx[S.fx.length - 1].seq : 0; return; }  // 開いたときに過去の演出は流さない
     for (const f of S.fx) if (f.seq > fxSeen) { fxQueue.push(f); fxSeen = f.seq; }
     // たまりすぎたら古いものから飛ばす。フェイズの帯はルールの切れ目なので飛ばさない（相手が速く進めても全部見える）
@@ -930,7 +969,8 @@ function render() {
     const btns = $('buttons');
     btns.innerHTML = '';
     const btn = (t, f, cls = '') => { const b = document.createElement('button'); b.textContent = t; b.className = cls; b.onclick = f; btns.append(b); };
-    // 押し間違えたときに1手だけ戻せる（自分のターンで、盤面が止まっているときだけ出る）。
+    // 押し間違えたときに1手だけ戻せる（盤面が止まっているときだけ出る）。自分で両方打つ画面では、
+    // ターンでない側にも出す（相手の手に【対抗】を合わせ損ねたとき用）。
     // 「アタックフェイズへ」「ファイナルフェイズへ」の文字の長さで位置が動かないよう、フェイズのボタンとは別に画面の左端へ置く
     const undo = $('undo-slot');
     undo.innerHTML = '';

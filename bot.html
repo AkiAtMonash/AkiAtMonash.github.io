@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>バディファイト（ボットと対戦）</title>
+    <script>
+        // 枠の中に開かれたら、タブ全体で開き直す
+        try { if (window.top !== window.self) window.top.location = location.href; } catch (e) {}
+    </script>
+    <style>
+        html, body { height: 100%; margin: 0; background: #121214; }
+        body { display: flex; }
+        iframe { flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: #121214; }
+        /* 記録の送信状態。盤面の邪魔にならないよう左下に小さく出し、送るものが無いときは消す */
+        #record-badge { position: fixed; left: 6px; bottom: 6px; z-index: 10; font: 600 11px sans-serif; color: #e8e8ee;
+            background: rgba(40, 40, 48, .85); border: 1px solid #44444f; border-radius: 8px; padding: 4px 8px; opacity: .8; }
+    </style>
+    <link rel="manifest" href="/manifest-bot.json">
+</head>
+<body>
+    <!-- エンジンとボットは bot-worker.js（Web Worker）で動く。PC もサーバーも要らない -->
+    <iframe src="/?seat=0&mode=bot" title="対戦画面"></iframe>
+    <script src="/bot-host.js"></script>
+    <script>
+        if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
+    </script>
+</body>
+</html>

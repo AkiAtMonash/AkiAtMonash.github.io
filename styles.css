@@ -710,6 +710,21 @@ body.zooming #my-hand { z-index: 4300; }
 
 .prompt-buttons button:disabled { opacity: 0.45; cursor: default; }
 .prompt-buttons button.chosen { opacity: 1; outline: 3px solid #ffd400; box-shadow: 0 0 12px rgba(255, 212, 0, 0.8); }
+/* デッキ選択の「AI強化・〇日前」。名前は左、タグは右（Steam のライブラリの並びに近い形） */
+.prompt-buttons button.deck-choice { justify-content: flex-start; text-align: left; }
+.prompt-buttons button.deck-tag-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; padding-right: 8px; }
+.deck-name { min-width: 0; }
+.deck-tag {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #ffcf5c;
+    color: #201500;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+}
 
 /* 相手の場と手札のカードは、自分から見て逆さまに置く（向かい合っている見た目）。
    rotate は transform（レストの横向きや選択時の浮き上がり）と重ねがけされる。数字と名前だけは読めるように戻す */

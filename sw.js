@@ -1,5 +1,5 @@
-var CACHE = 'buddyfight-v3';
-var CORE = ['/', '/self.html', '/index.html', '/game.js', '/styles.css', '/coach.css', '/coach.js', '/loader.js', '/image-list.js', '/engine.js', '/host.js', '/socket-shim.js', '/manifest.json'];
+var CACHE = 'buddyfight-v4';
+var CORE = ['/', '/self.html', '/index.html', '/game.js', '/styles.css', '/coach.css', '/coach.js', '/loader.js', '/image-list.js', '/engine.js', '/host.js', '/socket-shim.js', '/manifest.json', '/bot.html', '/bot-host.js', '/bot-worker.js', '/deep-worker.js', '/manifest-bot.json'];
 // 新しい版を入れたらすぐ切り替える
 self.addEventListener('install', function (e) {
   self.skipWaiting();
