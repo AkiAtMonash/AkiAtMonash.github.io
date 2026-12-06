@@ -1,0 +1,36 @@
+name: Fetch missing card images
+
+# tools/missing-images.json に書いた画像を公式サイトから取り、WebP にして置く。
+# GITHUB_TOKEN のコミットでは Pages の配信が動かないので、最後に配信も呼ぶ。
+on:
+  push:
+    branches: [main]
+    paths: ['tools/missing-images.json', 'tools/fetch-images.py']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install pillow
+      - run: python3 tools/fetch-images.py
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cardImages/jp image-list.js
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: 足りないカード画像を足す"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+      - name: Deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

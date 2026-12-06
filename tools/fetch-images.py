@@ -1,0 +1,32 @@
+# 足りないカード画像を公式サイトから取り、WebP にして cardImages/jp/ に置き、image-list.js を作り直す。
+# 取るものは tools/missing-images.json（[{id, webp, src}]）。PJ_buddyfight-app の fetch-images.js と同じ取り方。
+import io, json, os, urllib.request
+from PIL import Image
+
+OFFICIAL = 'https://fc-buddyfight.com/wordpress/wp-content/images/card/'
+UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'
+JP = 'cardImages/jp'
+todo = json.load(open('tools/missing-images.json'))
+failed = []
+for x in todo:
+    dest = os.path.join(JP, x['webp'])
+    if os.path.exists(dest):
+        continue
+    ok = False
+    for name in (x['src'], x['src'].replace('.png', '_w.png')):
+        try:
+            req = urllib.request.Request(OFFICIAL + name, headers={'User-Agent': UA})
+            buf = urllib.request.urlopen(req, timeout=30).read()
+            if buf[:4] != b'\x89PNG':
+                continue
+            Image.open(io.BytesIO(buf)).save(dest, 'WEBP', quality=80, method=6)
+            print('公式', x['id'], '→', x['webp'])
+            ok = True
+            break
+        except Exception as e:
+            print('  失敗', name, e)
+    if not ok:
+        failed.append(x['id'])
+names = sorted(f for f in os.listdir(JP) if f.endswith('.webp'))
+open('image-list.js', 'w').write('window.BF_IMAGES = new Set(' + json.dumps(names) + ');\n')
+print(len(names), '枚。取れなかった:', failed)
