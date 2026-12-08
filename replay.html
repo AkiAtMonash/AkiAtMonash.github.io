@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>バディファイト 再生</title>
+    <style>
+        html, body { height: 100%; }
+        body { margin: 0; background: #121214; color: #e8e8ee; font-family: 'Rajdhani', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', sans-serif; font-weight: 600; display: flex; flex-direction: column; }
+        #bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #1c1c21; border-bottom: 1px solid #2c2c33; }
+        #info { flex: 1 1 auto; min-width: 0; }
+        #title { font-size: 11px; color: #8a8a96; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #next { font-size: 14px; line-height: 1.35; }
+        #next b { color: #ffd34d; }
+        .who { display: inline-block; padding: 0 7px; border-radius: 99px; font-size: 12px; margin-right: 4px; background: #555; color: #fff; }
+        .who.s0 { background: #2f6bff; } .who.s1 { background: #e0462d; }
+        #busy { font-size: 11px; color: #8a8a96; }
+        button { flex: none; font: inherit; font-size: 18px; min-width: 44px; height: 44px; border-radius: 10px; border: 1px solid #3a3a44; background: #26262d; color: #e8e8ee; cursor: pointer; }
+        button:disabled { opacity: .35; cursor: default; }
+        #count { flex: none; font-size: 12px; color: #8a8a96; min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; }
+        #pane { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; }
+    </style>
+    <script src="/loader.js"></script>
+    <script src="/image-list.js"></script>
+    <script src="/replay-engine.js"></script>
+</head>
+<body>
+    <div id="bar">
+        <button id="first" aria-label="最初へ">⏮</button>
+        <button id="prev" aria-label="1手戻る">◀</button>
+        <div id="info">
+            <div id="title">読み込み中…</div>
+            <div id="next"><b>次：</b><span id="who" class="who"></span><span id="next-text"></span> <span id="busy" hidden>（動いています）</span></div>
+        </div>
+        <span id="count"></span>
+        <button id="fwd" aria-label="1手進む">▶</button>
+    </div>
+    <iframe id="pane" title="対戦画面"></iframe>
+    <script src="/replay-host.js"></script>
+</body>
+</html>
