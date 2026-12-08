@@ -91,6 +91,21 @@ const DECKS = [
     'BT02/0007': 4, 'BT05/0018': 4, 'BT02/0016': 3, 'PR/0097': 3, 'BT02/0060': 4, 'BT05/0020': 2,
     'PP01/0018': 2, 'BT02/0067': 3, 'BT02/0039': 4, 'H-BT02/0061': 4, 'BT02/0063': 4, 'EB01/0034': 2,
     'BT03/0059': 1, 'BT02/0099': 4, 'BT02/0019': 2, 'BT02/0018': 4}},
+  // 令和のバディファイト「サイズ2軸ソロモン」（デッキ紹介から）
+  {name: 'サイズ2軸ソロモン', flag: 'マジックワールド', local: 'magicWorld', buddy: 'BT02/0012', cards: {
+    'BT02/0012': 4, 'BT05/0031': 4, 'TD07/0002': 4, 'BT01/0013': 4, 'BT05/0100': 2, 'BT05/0063': 4,
+    'BT01/0029': 2, 'BT01/0031': 4, 'BT05/0036': 4, 'BT02/0027': 4, 'BT02/0028': 3, 'BT01/0015': 4,
+    'BT01/0087': 4, 'BT02/0054': 2, 'BT01/0059': 1}},
+  // 令和のバディファイト「ゴルドリッター」（視聴者から聞いたリスト・51枚）
+  {name: 'ゴルドリッター', flag: 'ドラゴンワールド', local: 'dragonWorld', buddy: 'BT01/0105', cards: {
+    'BT04/0002': 4, 'BT01/0105': 4, 'BT04/0011': 4, 'CP01/0010': 4, 'H-BT02/0009': 2, 'BT03/0001': 1, 'CP01/0045': 1,
+    'TD01/0012': 4, 'BT01/0024': 4, 'BT04/0048': 4, 'TD03/0014': 4, 'TD03/0011': 4, 'CP01/0024': 3, 'TD01/0009': 3,
+    'H-BT01/0042': 3, 'CP01/0014': 2}},
+  // 令和のバディファイト「エクスカリバー」（レジェンドワールド）
+  {name: 'エクスカリバー', flag: 'レジェンドワールド', local: 'legendWorld', buddy: 'BT04/0005', cards: {
+    'BT04/0004': 4, 'PR/0088': 4, 'PP01/0032': 4, 'H-BT02/0004': 2, 'H-BT01/0032': 2, 'BT04/0053': 3, 'BT04/0014': 2, 'BT04/0055': 2,
+    'BT04/0093': 4, 'H-BT02/0067': 3, 'H-PP01/0058': 3, 'H-BT01/0015': 3, 'BT04/0061': 1, 'BT04/0036': 4, 'BT04/0095': 2,
+    'BT04/0028': 2, 'BT04/0005': 2, 'BT04/0062': 1, 'BT04/0037': 1, 'H-EB01/0011': 4}},
 ];
 
 // castDelay: 魔法・必殺技を使ったとき、両者に見せるため効果の前後で待つミリ秒（テストでは0）
@@ -154,7 +169,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }});
   def('TD01/0012', {name: 'ドラゴンシールド 緑竜の盾', type: 'spell', counter: true, attr: ['緑竜', '防御'], n: 4, local: 'greenDragonShield',
     text: ['■相手のターンの攻撃中、君のセンターにモンスターがいないなら使える。', '■【対抗】その攻撃を無効化し、君のライフを＋１する。'],
-    can: p => G.battle && G.battle.def === p && !p.field.center,
+    can: p => G.battle && G.battle.def === p && !p.field.center && !shieldBlocked(),
     play: async p => { G.battle.nullified = true; heal(p, 1); }});
   def('TD01/0013', {name: '竜剣 ドラゴブレイブ', type: 'item', pow: 5000, crit: 3, attr: ['ドラゴン'], cost: {discard: 1, gauge: 1}, n: 3, local: 'dragonbladeDragobrave',
     text: ['■【装備コスト】手札１枚を捨て、ゲージ１を払う。']});
@@ -237,6 +252,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   const isDL = c => c.d.attr.includes('ドラゴンロード');
   const isWiz = c => c.d.attr.includes('魔術師');
   const isMission = c => c.d.name.includes('ミッションカード');
+  // レジェンドワールドの《英雄》。武器・魔法・モンスターのどれでも属性で判定する
+  const isHero = c => !!c && c.d.attr.includes('英雄');
+  // 属性に「竜」か「ドラゴン」を含む（ジークフリート・バルムンクの破壊条件）
+  const isDragonAttr = c => !!c && c.d.attr.some(a => a.includes('竜') || a.includes('ドラゴン'));
   const size3 = p => monsters(p).some(c => sizeOf(c) === 3);
   const foeAttacking = p => !!G.battle && G.battle.def === p && G.battle.window;
   // 【対抗】で強化する系：バトル中の条件に合うカード1枚を、このバトル中だけ強くする。
@@ -297,7 +316,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     text: ['■このカードはセンターにコールできない。']});
   def('BT01/0024', {name: 'ドラゴンシールド 青竜の盾', type: 'spell', counter: true, attr: ['青竜', '防御'],
     text: ['■相手のターンの攻撃中、君のセンターにモンスターがいないなら使える。', '■【対抗】その攻撃を無効化し、君のデッキの上から１枚をゲージに置く。'],
-    can: p => foeAttacking(p) && !p.field.center,
+    can: p => foeAttacking(p) && !p.field.center && !shieldBlocked(),
     play: async p => { G.battle.nullified = true; chargeTop(p, 1); }});
   def('BT01/0079', {name: 'ドラゴニック・シュート', type: 'spell', counter: true, attr: ['青竜'],
     text: ['■【対抗】場の攻撃力3000以下のモンスター１枚を破壊する。'],
@@ -679,7 +698,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     text: ['■【コールコスト】ゲージ１を払う。']});
   def('BT01/0088', {name: 'ソロモンの盾', type: 'spell', counter: true, attr: ['魔力', '防御'],
     text: ['■相手のターンの攻撃中に使える。', '■【対抗】その攻撃が連携攻撃でないなら、無効化する。'],
-    can: p => foeAttacking(p) && G.battle.atk.length === 1,
+    can: p => foeAttacking(p) && G.battle.atk.length === 1 && !shieldBlocked(),
     play: async () => { if (G.battle) { G.battle.nullified = true; log('ソロモンの盾！'); } }});
   def('BT05/0016', {name: '大魔法 デビルズロッケンロール', type: 'spell', attr: ['72柱', '召喚'], cost: {gauge: 4, life: 1},
     text: ['■【使用コスト】ゲージ４を払い、ライフ１を払う。', '■場のサイズ２以下のモンスター全てを手札に戻し、君のデッキの上から５枚をドロップゾーンに置く。その中の《72柱》のモンスター３枚までを【コールコスト】を払ってコールする。'],
@@ -734,6 +753,46 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       if (!name) return;
       addFromDrop(p, p.drop.filter(x => x.d.name === name).slice(0, 2));
     }});
+  // サイズ2軸ソロモン（令和のバディファイトのデッキ紹介から）
+  def('BT02/0012', {name: '大公爵 アスタロト', type: 'monster', size: 2, pow: 5000, crit: 2, def: 5000, attr: ['72柱'], kw: ['ソウルガード', '2回攻撃'], cost: {gauge: 3}, costDown72: true,
+    text: ['■【コールコスト】ゲージ３を払い、君の手札の《72柱》２枚までをこのカードのソウルに入れる。', '■君の使う《72柱》の魔法の【使用コスト】に書かれている払うゲージの数値は１少なくなる。', '『ソウルガード』『２回攻撃』'],
+    onCall: async (p, c) => {
+      // ０〜２枚を選べる（選ばなくてもコールできる。公式Q138）
+      for (let k = 0; k < 2; k++) {
+        const x = await pick(p, `ソウルに入れる《72柱》を選ぶ（あと${2 - k}枚まで）`, p.hand.filter(is72), true);
+        if (!x) break;
+        remove(p.hand, x); c.soul.push(x);
+      }
+    }});
+  def('BT05/0031', {name: '悪魔ソムリエ ザガン', type: 'monster', size: 2, pow: 4000, crit: 2, def: 2000, attr: ['72柱', '芸術'], costDown72: true,
+    text: ['■君の使う《72柱》の魔法の【使用コスト】に書かれている払うゲージの数値は１少なくなる。']});
+  def('BT01/0013', {name: '魔界交渉人 グシオン', type: 'monster', size: 2, pow: 3000, crit: 2, def: 3000, attr: ['72柱'],
+    text: ['■“ディアボリック交渉術”このカードが登場した時、ゲージ１を払ってよい。払ったら、カード１枚を引く。'],
+    onEnter: async (p, c) => {
+      if (!p.gauge.length) return;
+      if (!await ask(p, 'ディアボリック交渉術：ゲージ１を払ってカード１枚を引きますか？',
+        [{label: '払う', value: true}, {label: '払わない', value: false}], false, c)) return;
+      await pay(p, {gauge: 1}); draw(p, 1);
+    }});
+  def('BT05/0100', {name: '天空詩人 アモン', type: 'monster', size: 2, pow: 6000, crit: 3, def: 1000, attr: ['72柱', '芸術']});
+  def('BT05/0063', {name: '魔界建築士 ガミジン', type: 'monster', size: 1, pow: 5000, crit: 1, def: 1000, attr: ['72柱', '芸術'], cost: {gauge: 1},
+    text: ['■【コールコスト】ゲージ１を払う。', '■このカードが登場した時、君のデッキから『設置』を持つ《72柱》の魔法１枚までを手札に加え、デッキをシャッフルする。'],
+    onEnter: async p => searchDeck(p, x => x.d.type === 'spell' && x.d.set && x.d.attr.includes('72柱'), '手札に加える『設置』の《72柱》の魔法を選ぶ', true)});
+  def('BT05/0036', {name: 'ソロモンの大結界', type: 'spell', set: true, attr: ['72柱', '魔力'], cost: {gauge: 1},
+    text: ['■【使用コスト】ゲージ１を払う。', '■『設置』', '■君の場の元々のサイズが２の《72柱》のモンスター全てのサイズを１減らす！', '■「ソロモンの大結界」は君の場に１枚だけ『設置』できる。'],
+    can: (p, c) => !p.sets.some(x => x.id === c.id)});
+  def('BT01/0087', {name: 'ウープス！', type: 'spell', counter: true, attr: ['魔力'], cost: {gauge: 2},
+    text: ['■【使用コスト】ゲージ２を払う。', '■【対抗】場のモンスターかアイテムか魔法１枚を、持ち主の手札に戻す。'],
+    can: () => allField().length > 0,
+    declare: p => pick(p, '手札に戻すカードを選ぶ', allField()),
+    play: async (p, c, t) => {
+      if (!t) return;
+      await leave(t, () => { toZone(t, G.p[t.owner].hand); log(`${t.d.name} を手札に戻した`); });
+    }});
+  def('BT01/0059', {name: 'アブラ・カタブラ！', type: 'spell', counter: true, attr: ['カウンター'], cost: {gauge: 2},
+    text: ['■【使用コスト】ゲージ２を払う。', '■相手が魔法を使った時に使える。', '■【対抗】相手が使ったその魔法を無効化する。'],
+    can: p => !!G.resp && !!G.resp.spell && G.resp.by === foe(p),
+    play: async () => { const r = G.resp; if (r) r.nullified = true; }});
 
   // 煉獄騎士（ダークネスドラゴンワールド）
   W = 'ダークネスドラゴンワールド';
@@ -788,6 +847,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   let timing = null;
   // 盾（黒竜の盾・飛竜の盾）を使った対抗のまとまり。別のダメージに効果が残らないよう、使った場面と結びつける
   let shieldSeq = 0;
+  // 王剣エクスカリバー：1枚で攻撃しているなら、名前の「盾」を含むカードでは無効化されない
+  const shieldBlocked = () => !!G.battle && G.battle.atk.length === 1 && !!G.battle.atk[0].d.shieldProof;
   // 文章に「相手にダメージ」があるか。「ダメージを与えた時」「受けた時」の誘発文は除く
   const dealsDamageText = text => (Array.isArray(text) ? text : [text]).some(x => {
     const s = String(x || '');
@@ -913,7 +974,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   W = 'カタナワールド';
   def('PR/0063', {name: '月影 大盾', type: 'monster', size: 3, pow: 5000, crit: 2, def: 9000, attr: ['忍者'], kw: ['2回攻撃'], cost: {gauge: 2},
     text: ['■【コールコスト】ゲージ２を払う。', '■このカードが連携攻撃された時、ゲージ２を払ってよい。払ったら、その攻撃を無効化する。', '『２回攻撃』'],
-    fieldCounter: {label: '連携攻撃を無効化（ゲージ２）', can: (p, c) => !!G.battle && G.battle.def === p && G.battle.target === c && G.battle.atk.length >= 2 && p.gauge.length >= 2,
+    fieldCounter: {label: '連携攻撃を無効化（ゲージ２）', can: (p, c) => !!G.battle && G.battle.def === p && G.battle.target === c && G.battle.atk.length >= 2 && p.gauge.length >= 2 && !shieldBlocked(),
       pay: p => pay(p, {gauge: 2}), run: async () => { if (G.battle) { G.battle.nullified = true; log('月影 大盾：連携攻撃を無効化'); } }}});
   def('BT02/0017', {name: '電子忍者 紫電', type: 'monster', size: 1, pow: 3000, crit: 1, def: 1000, attr: ['忍者'],
     text: ['■【起動】“サイバー・アナライズ”手札の《忍法》１枚を捨て、ゲージ１を払ってよい。そうしたら、カード２枚を引く。この能力は１ターンに１回だけ使える。'],
@@ -1151,10 +1212,252 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       await damage(foe(p), 3);
     }});
 
+  // ゴルドリッター（ドラゴンワールド）
+  W = 'ドラゴンワールド';
+  const isJack = c => !!c && c.d.name.includes('ジャックナイフ');
+  const isJackMonster = c => isJack(c) && c.d.type === 'monster';
+  def('BT04/0002', {name: 'ジャックナイフ“ゴルドリッター”', type: 'item', size: 3, pow: 5000, crit: 5, def: 10000, attr: ['武装騎竜'],
+    asMonster: true, undestroyable: true, noHandReturn: true, cost: {gauge: 2},
+    text: ['■【装備コスト】君のライフが５以下の時、君の場のソウル３枚以上がある、カード名に「ジャックナイフ」を含むカードをドロップゾーンに置き、ゲージ２を払う。', '■このカードは破壊されず、手札に戻せず、君の場にサイズ３の《武装騎竜》のモンスターがいるとして扱う。', '■君が連携攻撃によって受けるダメージは２になる。'],
+    callCan: p => p.life <= 5 && fieldCards(p).some(x => isJack(x) && x.soul.length >= 3),
+    equipCost: {
+      declare: p => pick(p, 'ドロップに置く「ジャックナイフ」を選ぶ（ソウル３枚以上）', fieldCards(p).filter(x => isJack(x) && x.soul.length >= 3)),
+      pay: async (p, c, x) => {
+        if (!x || !areaOf(x)) return false;
+        toDrop(x); log(`${x.d.name} をドロップに置いた（${c.d.name}の装備コスト）`); await flushLinks();
+        return true;
+      }}});
+  def('BT01/0105', {name: 'ジャックナイフ・ドラゴン', type: 'monster', size: 2, pow: 5000, crit: 3, def: 6000, attr: ['武装騎竜'], cost: {gauge: 1},
+    text: ['■【コールコスト】ゲージ１を払う。', '■【起動】ゲージ２を払ってよい。払ったら、君のデッキからカード名に「ジャックナイフ」を含むモンスター１枚を【コールコスト】を払わずにこのカードの上に重ねてコールし、デッキをシャッフルする。'],
+    acts: (p, c) => {
+      const area = areaOf(c);
+      const targets = p.deck.filter(x => isJackMonster(x) && !(x.d.noCenter && area === 'center'));
+      return p.gauge.length >= 2 && targets.length ? [{
+        label: '【起動】デッキの「ジャックナイフ」を重ねてコール',
+        declare: () => pick(p, '重ねてコールする「ジャックナイフ」を選ぶ', uniqueCards(targets)),
+        pay: p => pay(p, {gauge: 2}),
+        value: async (p, c, t) => {
+          if (!t || !p.deck.includes(t)) return;
+          const a = areaOf(c); if (!a) return;
+          await call(p, t, a, false, p.deck, {free: true, noRespond: true, stack: true});
+          shuffle(p.deck);
+        }}] : [];
+    }});
+  def('BT04/0011', {name: 'ジャックナイフ“バーンエナジー”', type: 'monster', size: 2, pow: 6000, crit: 2, def: 6000, attr: ['武装騎竜'],
+    noCenter: true, stackOn: 'ジャックナイフ',
+    text: ['■このカードはセンターにコールできない。', '■【コールコスト】このカードを君の場のカード名に「ジャックナイフ」を含むモンスター１枚の上に重ねる。', '■このカードが登場した時、君のデッキの上から２枚をゲージに置く。'],
+    onEnter: async p => chargeTop(p, 2)});
+  def('CP01/0010', {name: 'ジャックナイフ“サンダーストーム”', type: 'monster', size: 2, pow: 6000, crit: 3, def: 6000, attr: ['武装騎竜'],
+    stackOn: 'ジャックナイフ', kw: ['ソウルガード'], cost: {gauge: 1},
+    text: ['■【コールコスト】ゲージ１を払い、このカードを君の場のカード名に「ジャックナイフ」を含むモンスター１枚の上に重ねる。', '■【起動】“サンダーレイド”このカードがレフトかライトにいるなら、ライフ２を払ってよい。払ったら、相手の場のモンスター１枚を破壊する！', '『ソウルガード』'],
+    acts: (p, c) => (areaOf(c) === 'left' || areaOf(c) === 'right') && p.life > 2 && monsters(foe(p)).length ? [{
+      label: '【起動】サンダーレイド（ライフ２で相手モンスターを破壊）',
+      declare: p => pick(p, '破壊する相手のモンスターを選ぶ', monsters(foe(p))),
+      pay: p => { payLife(p, 2); },
+      value: async (p, c, t) => { if (t && areaOf(t)) await destroy(t); }}] : []});
+  def('H-BT02/0009', {name: 'ジャックナイフ“アンゼスター”', type: 'monster', size: 2, pow: 7000, crit: 2, def: 6000, attr: ['武装騎竜'],
+    stackOn: 'ジャックナイフ', kw: ['ソウルガード'], cost: {gauge: 1},
+    text: ['■【コールコスト】ゲージ１を払い、このカードを君の場のカード名に「ジャックナイフ」を含むモンスターの上に重ねる。', '■このカードがレフトかライトにいるなら、このカードは『２回攻撃』を得る。', '『ソウルガード』'],
+    aura: (p, c) => (areaOf(c) === 'left' || areaOf(c) === 'right') ? {kw: ['2回攻撃']} : null});
+  def('BT03/0001', {name: 'ジャックナイフ“バイシュタント”', type: 'monster', size: 2, pow: 6000, crit: 2, def: 6000, attr: ['武装騎竜'],
+    stackOn: 'ジャックナイフ', kw: ['ソウルガード'], cost: {gauge: 2},
+    text: ['■【コールコスト】ゲージ２を払い、このカードを君の場のカード名に「ジャックナイフ」を含むモンスター１枚の上に重ねる。', '■このカードが登場した時、君のドロップゾーンのカード名に「ドラゴンシールド」を含むカード１枚を手札に加える。', '『ソウルガード』'],
+    onEnter: {
+      declare: p => pickFromDrop(p, x => x.d.name.includes('ドラゴンシールド'), '手札に加える「ドラゴンシールド」を選ぶ', 1),
+      run: async (p, c, list) => addFromDrop(p, list)}});
+  def('CP01/0045', {name: 'ジャックナイフ“ディアスパシィ”', type: 'monster', size: 2, pow: 6000, crit: 3, def: 5000, attr: ['武装騎竜'],
+    stackOn: 'ジャックナイフ', kw: ['ソウルガード'], cost: {gauge: 1},
+    text: ['■【コールコスト】ゲージ１を払い、このカードを君の場のカード名に「ジャックナイフ」を含むモンスターの上に重ねる。', '■このカードがレフトかライトにいるなら、このカードは『貫通』を得る。', '『ソウルガード』'],
+    aura: (p, c) => (areaOf(c) === 'left' || areaOf(c) === 'right') ? {kw: ['貫通']} : null});
+  def('BT04/0048', {name: 'ジャックナイフ・ギフト', type: 'spell', attr: ['緑竜'], cost: {gauge: 1},
+    text: ['■ゲージ１を払う。払ったら、次の２つから１つを選んで使う。', '・君のドロップゾーンのカード名に「ジャックナイフ」を含むモンスター１枚を、君の場のカード名に「ジャックナイフ」を含むモンスターのソウルに入れる。入れたら、君のデッキから「ジャックナイフ“ゴルドリッター”」１枚を選び、手札に加える。', '・君の場に「ジャックナイフ“ゴルドリッター”」があるなら、カード１枚を引き、君のライフを＋３する。'],
+    can: p => (p.drop.some(isJackMonster) && monsters(p).some(isJack)) || !!p.field.item && p.field.item.id === 'BT04/0002',
+    declare: async p => {
+      const put = p.drop.some(isJackMonster) && monsters(p).some(isJack);
+      const heal = !!p.field.item && p.field.item.id === 'BT04/0002';
+      if (!put && !heal) return null;
+      const mode = put && heal
+        ? await ask(p, 'ジャックナイフ・ギフトの使い方を選ぶ', [{label: 'ソウルに入れて「ゴルドリッター」を手札に', value: 'put'}, {label: '１枚引いてライフ＋３', value: 'heal'}])
+        : put ? 'put' : 'heal';
+      if (mode === 'heal') return {mode};
+      const from = await pick(p, 'ソウルに入れる「ジャックナイフ」を選ぶ', p.drop.filter(isJackMonster));
+      const onto = await pick(p, 'ソウルに入れる先の「ジャックナイフ」を選ぶ', monsters(p).filter(isJack));
+      return from && onto ? {mode, from, onto} : null;
+    },
+    play: async (p, c, sel) => {
+      if (!sel) return;
+      if (sel.mode === 'heal') { draw(p, 1); heal(p, 3); return; }
+      if (!sel.from || !sel.onto || !p.drop.includes(sel.from) || !areaOf(sel.onto)) return;
+      remove(p.drop, sel.from); sel.onto.soul.push(sel.from);
+      log(`${p.name}：${sel.from.d.name} を ${sel.onto.d.name} のソウルに入れた`);
+      await searchDeck(p, x => x.id === 'BT04/0002', '手札に加える「ジャックナイフ“ゴルドリッター”」を選ぶ', false);
+    }});
+  def('TD03/0014', {name: 'ドラゴニック・チャージ', type: 'spell', counter: true, attr: ['ドラゴン'],
+    text: ['■【対抗】君のデッキの上から２枚をゲージに置く。'],
+    play: async p => chargeTop(p, 2)});
+  def('TD03/0011', {name: 'ジャックナイフ・ブレイブハート', type: 'spell', attr: ['ドラゴン'], cost: {gauge: 2},
+    text: ['■【使用コスト】ゲージ２を払う。', '■君のデッキからカード名に「ジャックナイフ」を含むカード１枚を手札に加え、デッキをシャッフルする。'],
+    play: async p => searchDeck(p, isJack, '手札に加える「ジャックナイフ」を選ぶ', false)});
+  def('CP01/0024', {name: '騎兵学校', type: 'spell', set: true, attr: ['竜騎士'], cost: {gauge: 1},
+    text: ['■【使用コスト】ゲージ１を払う。', '■『設置』', '■君の場の《竜騎士》全てを、攻撃力＋1000、防御力＋1000する。'],
+    auraAll: (p, x) => x.d.attr.includes('竜騎士') ? {pow: 1000, def: 1000} : null});
+  def('H-BT01/0042', {name: 'ダメージ・コントロール', type: 'spell', set: true, attr: ['戦神機'],
+    text: ['■【対抗】【起動】相手のターン中、手札１枚を捨てる。捨てたら、そのターン中、次に君が受けるダメージを２減らす。捨てたカードが《戦神機》なら、かわりに、そのターン中、次に君が受けるダメージを４減らす。この能力は１ターンに１回だけ使える。'],
+    fieldCounter: {
+      label: '手札を捨てて次のダメージを２（戦神機なら４）減らす',
+      can: (p, c) => G.turn !== p.i && p.used[c.uid] !== G.turnNo && p.hand.length >= 1,
+      pay: async (p, c) => {
+        const h = await pick(p, '捨てる手札を選ぶ', p.hand);
+        if (!h) return false;
+        remove(p.hand, h); p.drop.push(h);
+        c.tm.dmg = h.d.attr.includes('戦神機') ? 4 : 2;
+        log(`${p.name}：${h.d.name} を捨てた`);
+      },
+      run: async (p, c) => {
+        p.damageDown = {n: c.tm.dmg || 2, turn: G.turnNo};
+        p.used[c.uid] = G.turnNo;
+        log(`${c.d.name}：次に受けるダメージを${p.damageDown.n}減らす`);
+      }}});
+
   for (const [w, wn, local] of [['01', 'ドラゴンワールド', 'myBuddy'], ['02', 'デンジャーワールド', 'myBuddy2']]) {
     def(`TD${w}/0016`, {name: `俺のバディ！（${wn}）`, type: 'monster', size: 1, pow: 1000, crit: 1, def: 1000, attr: ['バディ'], myBuddy: true, local,
       text: ['■君のデッキにバディが４枚入ってないなら、「俺のバディ！」はデッキに１枚だけ入れることができるぞ！', '■君はこのカードを使ってバディコールできる！']});
   }
+
+  // ===== エクスカリバー（レジェンドワールド） =====
+  W = 'レジェンドワールド';
+  def('BT04/0004', {name: '大魔術師 マーリン', type: 'monster', size: 1, pow: 2000, crit: 2, def: 1000, attr: ['英雄'],
+    text: ['■【起動】“夢魔の血”手札の《英雄》１枚を捨て、ゲージ１を払う。そうしたら、君のデッキの上から５枚を見て、その中の《英雄》の魔法かアイテム２枚までを手札に加え、残りのカードを君のデッキの下に好きな順番で置く。この能力は１ターンに１回だけ使える。'],
+    acts: (p, c) => p.used[c.uid] !== G.turnNo && p.gauge.length >= 1 && p.hand.some(x => x !== c && isHero(x)) ? [{
+      label: '【起動】夢魔の血（《英雄》を捨ててデッキの上５枚から魔法かアイテムを２枚まで）',
+      pay: async p => {
+        const x = await pick(p, '捨てる《英雄》を選ぶ', p.hand.filter(y => y !== c && isHero(y)));
+        if (!x) return false;
+        await discardHand(p, x);
+        await pay(p, {gauge: 1});
+      },
+      value: async (p, c) => {
+        if (!areaOf(c)) return;
+        p.used[c.uid] = G.turnNo;
+        const top = p.deck.splice(0, 5), takes = [];
+        for (let k = 0; k < 2; k++) {
+          const t = top.filter(x => !takes.includes(x) && isHero(x) && (x.d.type === 'spell' || x.d.type === 'item'));
+          const x = t.length && await pick(p, `手札に加える《英雄》の魔法かアイテムを選ぶ（あと${2 - k}枚まで）`, uniqueCards(t), true);
+          if (!x) break;
+          takes.push(x);
+        }
+        for (const x of takes) { remove(top, x); p.hand.push(x); log(`${p.name}：デッキの上から ${x.d.name} を手札に加えた`); }
+        p.deck.push(...top);  // 「好きな順番」は今の順番のままデッキの下に置く
+        log(`${p.name}：残りのカードをデッキの下に置いた`);
+      }}] : []});
+  def('PR/0088', {name: '戦乙女 輝きのブリュンヒルデ', type: 'monster', size: 2, pow: 5000, crit: 2, def: 3000, attr: ['アースガルド', '英雄'], kw: ['移動', 'ソウルガード'], cost: {gauge: 1},
+    text: ['■【コールコスト】ゲージ１を払い、君のデッキの上から１枚をこのカードのソウルに入れる。', '『移動』『ソウルガード』'],
+    onCall: async (p, c) => { if (p.deck.length) c.soul.push(p.deck.shift()); }});
+  def('PP01/0032', {name: '戦乙女 全知のアルヴィドル', type: 'monster', size: 0, pow: 3000, crit: 1, def: 1000, attr: ['アースガルド', '英雄'],
+    noNullifyBigMagic: true,
+    text: ['■君の使うカード名に「大魔法」を含むカードは、無効化されない。', '■このカードが君の手札から捨てられた時、君のデッキの上から１枚をゲージに置き、カード１枚を引く。'],
+    onDiscard: async p => { chargeTop(p, 1); draw(p, 1); }});
+  def('H-BT02/0004', {name: '妖精王 オベロン', type: 'monster', size: 3, pow: 9000, crit: 2, def: 7000, attr: ['英雄', '妖精'], kw: ['2回攻撃'], cost: {gauge: 2},
+    text: ['■【コールコスト】ゲージ２を払う。', '■君のドロップゾーンに《英雄》と《妖精》が合計７枚以上あるなら、相手の場のモンスター全ての能力を無効化する。この能力は無効化されない。', '『２回攻撃』'],
+    disableFoeAbilities: (p, c) => p.drop.filter(x => isHero(x) || x.d.attr.includes('妖精')).length >= 7});
+  def('H-BT01/0032', {name: '竜滅騎士 ジークフリート', type: 'monster', size: 2, pow: 4000, crit: 2, def: 5000, attr: ['英雄'], kw: ['移動'], cost: {gauge: 1},
+    text: ['■【コールコスト】ゲージ１を払う。', '■このカードが登場した時、相手の場の属性に「竜」か「ドラゴン」を含むモンスター１枚を破壊する。', '『移動』'],
+    onEnter: {
+      declare: p => pick(p, '破壊する「竜」か「ドラゴン」のモンスターを選ぶ', monsters(foe(p)).filter(isDragonAttr)),
+      run: async (p, c, t) => { if (t) await destroy(t); }}});
+  def('BT04/0053', {name: '円卓の騎士 ガウェイン', type: 'monster', size: 1, pow: 4000, crit: 2, def: 1000, attr: ['英雄', '騎士'],
+    text: ['■このカードが他の《英雄》と連携攻撃した時、そのターン中、このカードは『貫通』を得る。'],
+    onAttack: async (p, c, atk) => {
+      if (!atk.some(x => x !== c && isHero(x))) return;
+      (c.tm.kw ||= []).push('貫通'); log(`${c.d.name} は『貫通』を得た`);
+    }});
+  def('BT04/0014', {name: '森の王 ズラトロク', type: 'monster', size: 2, pow: 3000, crit: 2, def: 2000, attr: ['ワイダーサカー'],
+    text: ['■このカードが登場した時、君のデッキの上から２枚をゲージに置く。'],
+    onEnter: async p => { chargeTop(p, 2); log(`${p.name}：デッキの上から２枚をゲージに置いた`); }});
+  def('BT04/0055', {name: '円卓の騎士 ガラハッド', type: 'monster', size: 1, pow: 3000, crit: 2, def: 2000, attr: ['英雄', '騎士'],
+    text: ['■“聖杯探索”このカードが他の《英雄》と連携攻撃した時、ゲージ３を払ってよい。払ったら、君のドロップゾーンの「聖杯」１枚を手札に加える！'],
+    onAttack: {
+      declare: async (p, c, atk) => {
+        if (!atk.some(x => x !== c && isHero(x)) || p.gauge.length < 3) return null;
+        if (!p.drop.some(x => x.d.name.includes('聖杯'))) return null;
+        if (!await ask(p, 'ゲージ３を払って「聖杯」を手札に加える？', [{label: '払う', value: true}, {label: '払わない', value: false}], false, c)) return null;
+        return pick(p, '手札に加える「聖杯」を選ぶ', p.drop.filter(x => x.d.name.includes('聖杯')));
+      },
+      run: async (p, c, g) => {
+        if (!g || !p.drop.includes(g) || p.gauge.length < 3) return;
+        await pay(p, {gauge: 3});
+        remove(p.drop, g); p.hand.push(g); log(`${p.name}：${g.d.name} をドロップから手札に加えた`);
+      }}});
+  def('BT04/0093', {name: '聖杯', type: 'spell', counter: true, attr: ['英雄'],
+    text: ['■相手のターンの攻撃中、君のセンターにモンスターがいないなら使える。', '■【対抗】その攻撃を無効化する。'],
+    can: p => !!G.battle && G.battle.def === p && !p.field.center,
+    play: async () => { if (G.battle) { G.battle.nullified = true; log('聖杯で攻撃を無効化'); } }});
+  def('H-BT02/0067', {name: '幻想の書 マビノギオン', type: 'spell', set: true, attr: ['英雄', '設置'], cost: {gauge: 1},
+    text: ['■【使用コスト】ゲージ１を払う。', '■『設置』', '■君の場の《英雄》が連携攻撃した時、カード１枚を引く。この能力は１ターンに１回だけ発動する。', '■「幻想の書 マビノギオン」は君の場に１枚だけ『設置』できる。'],
+    can: p => !p.sets.some(x => x.id === 'H-BT02/0067'),
+    onHeroCoAttack: async p => { draw(p, 1); log(`${p.name}：マビノギオンで１枚引いた`); }});
+  def('H-PP01/0058', {name: 'ひとときの夢', type: 'spell', set: true, attr: ['英雄', '設置'], cost: {gauge: 1},
+    text: ['■【使用コスト】ゲージ１を払う。', '■『設置』', '■君の場にサイズ２以上の《英雄》のモンスターが登場した時、君のデッキからサイズ１以下の《英雄》１枚までを【コールコスト】を払ってコールし、デッキをシャッフルする。この能力は１ターンに１回だけ発動する。', '■「ひとときの夢」は君の場に１枚だけ『設置』できる。'],
+    can: p => !p.sets.some(x => x.id === 'H-PP01/0058'),
+    onOwnEnter: async (p, s, m) => {
+      if (!(m.d.type === 'monster' && isHero(m) && sizeOf(m) >= 2)) return;
+      if (p.used[s.uid] === G.turnNo) return;
+      p.used[s.uid] = G.turnNo;
+      const t = p.deck.filter(x => x.d.type === 'monster' && isHero(x) && sizeOf(x) <= 1 && canPay(p, x.d.cost, x));
+      if (!t.length) return;
+      const x = await pick(p, 'デッキからコールするサイズ１以下の《英雄》を選ぶ', uniqueCards(t), true);
+      if (!x) return;
+      await chooseArea(p, x, false, p.deck);
+      shuffle(p.deck);
+    }});
+  def('H-BT01/0015', {name: 'オースィラ・ガルド', type: 'spell', counter: true, attr: ['ルーン'], cost: {sacrifice: 1},
+    text: ['■【使用コスト】君の場のモンスター１枚をドロップに置く。', '■【対抗】君のデッキの上から１枚をゲージに置き、カード１枚を引く。'],
+    play: async p => { chargeTop(p, 1); draw(p, 1); }});
+  def('BT04/0061', {name: 'アキレウスの盾', type: 'spell', counter: true, attr: ['オリンピア', '防御'],
+    text: ['■君がダメージを受ける時に使える。', '■【対抗】そのダメージを２減らす。'],
+    can: p => !!timing && timing.kind === 'damage' && timing.phase === 'before' && timing.p === p,
+    play: async p => { p.damageCut = {n: 2, token: timing?.token || ++shieldSeq}; log(`${p.name}：アキレウスの盾でダメージを２減らす`); }});
+  def('BT04/0036', {name: '不滅剣 デュランダル', type: 'item', pow: 6000, crit: 1, attr: ['英雄', '武器'], kw: ['装備変更'], equipChange: true, effectImmune: true, buddyOk: true,
+    text: ['■このカードは相手のカードの効果で破壊されない。', '■このカードはバディにすることができる！', '『装備変更』']});
+  def('BT04/0095', {name: '名剣 フルンティング', type: 'item', pow: 1000, crit: 3, attr: ['英雄', '武器'], kw: ['装備変更'], equipChange: true,
+    text: ['『装備変更』']});
+  def('BT04/0028', {name: '黄金の剣 クリュサオル', type: 'monster', size: 2, pow: 5000, crit: 3, def: 1000, attr: ['オリンピア'],
+    text: ['■君のドロップゾーンにカード名に「ゴルゴン」を含むカード３枚以上があるなら、このカードは『貫通』を得る。'],
+    aura: p => ({kw: p.drop.filter(x => x.d.name.includes('ゴルゴン')).length >= 3 ? ['貫通'] : []})});
+  def('BT04/0005', {name: '王剣 エクスカリバー', type: 'item', pow: 10000, crit: 3, attr: ['英雄', '武器'], kw: ['装備変更', '2回攻撃'], equipChange: true, shieldProof: true,
+    cost: {dropHero: 10, discardName: '聖杯'},
+    text: ['■【装備コスト】君のドロップゾーンに《英雄》10枚以上がある時、君の手札の「聖杯」１枚を捨てる。', '■このカードが１枚で攻撃しているなら、このカードの攻撃はカード名に「盾」を含むカードによって無効化されない。', '『装備変更』『２回攻撃』']});
+  def('BT04/0062', {name: '竜滅剣 バルムンク', type: 'item', pow: 3000, crit: 2, attr: ['英雄', '武器'], kw: ['装備変更'], equipChange: true,
+    text: ['■このカードが属性に「ドラゴン」か「竜」を含むモンスターに攻撃した時、そのカードを破壊する！', '『装備変更』'],
+    onAttack: async (p, c, atk, target) => {
+      if (target === 'fighter' || !areaOf(target) || !isDragonAttr(target)) return;
+      log(`${c.d.name}：${target.d.name} を破壊する！`);
+      await destroy(target);
+    }});
+  def('BT04/0037', {name: '聖護 プリドゥエン', type: 'item', pow: 0, crit: 0, attr: ['英雄', '盾'], kw: ['装備変更'], equipChange: true,
+    text: ['■君がダメージを受ける時、ゲージ２を払ってよい。払ったら、そのダメージを２減らす。', '■【対抗】手札のこのカードを装備する。', '『装備変更』'],
+    fieldCounter: {
+      label: '受けるダメージを２減らす（ゲージ２）',
+      can: (p, c) => !!timing && timing.kind === 'damage' && timing.phase === 'before' && timing.p === p && p.gauge.length >= 2,
+      pay: p => pay(p, {gauge: 2}),
+      run: async p => { p.damageCut = {n: 2, token: timing?.token || ++shieldSeq}; log(`${p.name}：プリドゥエンでダメージを２減らす`); }},
+    handCounter: {
+      label: '手札から装備',
+      can: (p, c) => !!timing && timing.kind === 'damage' && timing.phase === 'before' && timing.p === p,
+      run: async (p, c) => {
+        remove(p.hand, c);
+        const old = p.field.item;
+        if (old) { toDrop(old); log(`${old.d.name} をドロップへ（装備を替えたため）`); }
+        p.field.item = c; log(`${p.name}：${c.d.name} を装備`);
+      }}});
+  def('H-EB01/0011', {name: '王波 カリバーン・グリフ', type: 'impact', attr: ['英雄'], cost: {gauge: 2},
+    text: ['■君のドロップゾーンに《英雄》４種類以上があるなら使える。', '■【使用コスト】ゲージ２を払う。', '■【対抗】場のモンスターと魔法全てを破壊する！！'],
+    can: p => new Set(p.drop.filter(isHero).map(x => x.d.name)).size >= 4,
+    play: async () => {
+      for (const c of [...allMonsters()]) await destroy(c);
+      for (const q of G.p) for (const s of [...q.sets]) await destroy(s);
+      log('王波 カリバーン・グリフ：場のモンスターと魔法を全て破壊');
+    }});
 
   // ===== 小さな道具 =====
   const mk = (id, owner) => ({uid: ++uid, id, d: D[id], owner, rest: false, soul: [], tm: {}, bm: {}});
@@ -1162,10 +1465,11 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   function aura(c) {
     const o = {pow: 0, crit: 0, def: 0, kw: []};
     if (!areaOf(c) || areaOf(c) === 'set') return o;
+    if (abilityOff(c)) return o;
     const p = G.p[c.owner];
     const add = r => { if (!r) return; for (const k of ['pow', 'crit', 'def']) o[k] += r[k] || 0; o.kw.push(...(r.kw || [])); };
     if (c.d.aura) add(c.d.aura(p, c));
-    for (const s of fieldCards(p)) if (s.d.auraAll) add(s.d.auraAll(p, c, s));
+    for (const s of fieldCards(p)) if (s.d.auraAll && !abilityOff(s)) add(s.d.auraAll(p, c, s));
     // アルティメット・バディ！は、ソウルにある1枚ごとに＋5000。公式Q1473のとおり、
     // 同じカードがソウルに複数枚あれば、その枚数分だけ効果が重なる。
     // また、1枚でもバディモンスターのソウルにあれば、場のバディモンスター全てが＋5000される（公式Q160）。
@@ -1179,18 +1483,37 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   const num = v => v === Infinity ? '∞' : v;  // 画面に送る数値（∞は JSON にできないので文字にする）
   const val = (c, k) => (c.d[k] || 0) + (c.tm[k] || 0) + (c.bm[k] || 0) + aura(c)[k];
   // 場で変わるサイズ（ガイラムランスの「バディが煉獄騎士団ならサイズ−１」など）
-  const sizeOf = c => Math.max(0, (c.d.size || 0) - (c.d.sizeDown ? c.d.sizeDown(G.p[c.owner], c) : 0));
-  const kws = c => [...new Set([...c.d.kw, ...(c.tm.kw || []), ...(c.bm.kw || []), ...aura(c).kw])];
+  const sizeOf = c => {
+    const p = G.p[c.owner];
+    let n = (c.d.size || 0) - (c.d.sizeDown ? c.d.sizeDown(p, c) : 0);
+    // ソロモンの大結界：元々のサイズが２の《72柱》を１減らす（元のサイズは c.d.size で見る）
+    if (c.d.type === 'monster' && c.d.size === 2 && c.d.attr.includes('72柱') && p.sets.some(s => s.id === 'BT05/0036')) n -= 1;
+    return Math.max(0, n);
+  };
+  const kws = c => abilityOff(c) ? [] : [...new Set([...c.d.kw, ...(c.tm.kw || []), ...(c.bm.kw || []), ...aura(c).kw])];
   const has = (c, k) => kws(c).includes(k);
   const isWeapon = c => !!c && c.d.attr.includes('武器');
   const me = () => G.p[G.turn];
   const foe = p => G.p[1 - p.i];
-  const monsters = p => AREAS.map(a => p.field[a]).filter(Boolean);
+  // asMonster: 装備中だけモンスターとして数えるアイテム（ゴルドリッター）
+  const monsters = p => [...AREAS.map(a => p.field[a]).filter(Boolean), ...(p.field.item && p.field.item.d.asMonster ? [p.field.item] : [])];
   const allMonsters = () => [...monsters(G.p[0]), ...monsters(G.p[1])];
   // sets: 【設置】した魔法（場に置いたままのミッションカード）
-  const fieldCards = p => [...monsters(p), p.field.item, ...p.sets].filter(Boolean);
+  // asMonster のアイテムは monsters にも入るので、同じカードを二重に数えない
+  const fieldCards = p => [...new Set([...monsters(p), p.field.item, ...p.sets].filter(Boolean))];
   const allField = () => [...fieldCards(G.p[0]), ...fieldCards(G.p[1])];
   const areaOf = c => { const p = G.p[c.owner], f = p.field; return Object.keys(f).find(a => f[a] === c) || (p.sets.includes(c) ? 'set' : undefined); };
+  // 「〜の上に重ねる」コールの相手。モンスターのエリアにいる、名前を含むモンスターだけ（アイテムは重ね先にしない）。
+  // センターにコールできないカード（バーンエナジー）は、センターのモンスターを重ね先にしない
+  const stackTargets = (p, c) => !c.d.stackOn ? [] : monsters(p).filter(x =>
+    x.d.type === 'monster' && x.d.name.includes(c.d.stackOn) && !(c.d.noCenter && areaOf(x) === 'center'));
+  const canStack = (p, c) => stackTargets(p, c).length > 0;
+  // 相手の場のモンスターの能力を無効化する（妖精王 オベロン）。場のモンスターだけが対象
+  const abilityOff = c => {
+    if (!c || c.d.type !== 'monster' || !areaOf(c) || areaOf(c) === 'set') return false;
+    const o = G.p[1 - c.owner];
+    return fieldCards(o).some(x => x !== c && x.d.disableFoeAbilities && x.d.disableFoeAbilities(o, x));
+  };
   const chargeTop = (p, n) => p.gauge.push(...p.deck.splice(0, n));
   const payLife = (p, n) => { p.life -= n; log(`${p.name}：ライフ${n}を払った（ライフ ${p.life}）`); check(); };
   // 場を離れて zone（手札・ゲージなど）へ。ソウルはドロップへ
@@ -1198,6 +1521,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   const toZone = (c, zone) => {
     const p = G.p[c.owner], a = areaOf(c);
     if (!a) return;  // 【対抗】で先に場を離れていたら、二重に動かさない
+    if (c.d.noHandReturn && G.p.some(q => q.hand === zone)) { log(`${c.d.name} は手札に戻らない`); return; }
     if (a === 'set') remove(p.sets, c); else p.field[a] = null;
     if (a !== 'set' && c.d.lifelink && !c.holdLink) G.links.push(c);
     p.drop.push(...c.soul.splice(0)); c.tm = {}; c.bm = {}; c.rest = false; zone.push(c);
@@ -1221,7 +1545,18 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     fn();
     await flushLinks();
+    // ソロモンの大結界が場を離れてサイズが戻り、合計が3を超えたら、3以下になるまでドロップに置く（公式Qの処理）
+    await fixSize(G.p[c.owner]);
     return true;
+  }
+  // 場のモンスターのサイズ合計が3を超えたら、持ち主が3以下になるまでドロップに置く
+  async function fixSize(p) {
+    while (!G.over && monsters(p).reduce((s, x) => s + sizeOf(x), 0) > 3) {
+      const x = await pick(p, 'サイズ合計が3を超えた。ドロップに置くモンスターを選ぶ', monsters(p));
+      if (!x) break;
+      toDrop(x); log(`${x.d.name} をドロップへ（サイズ超過）`);
+      await flushLinks();
+    }
   }
   // 『ライフリンク』：場から離れたら持ち主にダメージ（即死なら負け）。自動能力なので相手は【対抗】を使える（詳細ルール ver.2.01 ⑤）
   async function lifelink(c) {
@@ -1327,7 +1662,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const m = buddy ? p.buddy : c;
     // 「ドラムを含むモンスターの上に重ねる」カードは、重ねる相手を選んでそのエリアにコールする
     if (m.d.stackOn) {
-      const t = monsters(p).filter(x => x.d.name.includes(m.d.stackOn));
+      const t = stackTargets(p, m);
       const pickT = t.length > 1 ? await pick(p, `重ねる「${m.d.stackOn}」を選ぶ`, t) : t[0];
       if (!pickT) return;
       await call(p, c, areaOf(pickT), buddy, from, opts);
@@ -1398,6 +1733,25 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       if (!fixed) { log(`${p.name}：受けるダメージを0にした`); heal(p, 1); return false; }
     }
     if (!fixed && p.chillax === G.turnNo) { p.chillax = null; log(`${p.name}：チェレックス！でダメージを0にした`); heal(p, 1); return false; }
+    // ゴルドリッター：連携攻撃で受けるダメージは２になる（装備している側だけ）
+    if (!fixed && fromAttack && G.battle && G.battle.def === p
+      && G.battle.atk.filter(areaOf).length >= 2 && p.field.item && p.field.item.id === 'BT04/0002') {
+      if (n !== 2) log(`${p.name}：${p.field.item.d.name}で連携攻撃のダメージは２`);
+      n = 2;
+    }
+    // ダメージ・コントロール：そのターン中、次に受けるダメージを２（戦神機なら４）減らす
+    if (!fixed && p.damageDown && p.damageDown.turn === G.turnNo) {
+      const cut = Math.min(n, p.damageDown.n);
+      p.damageDown = null;
+      n -= cut; log(`${p.name}：受けるダメージを${cut}減らした`);
+    }
+    // 「そのダメージを２減らす」（アキレウスの盾・聖護 プリドゥエン）。減らないダメージには使えない
+    if (!fixed && p.damageCut) {
+      const cut = p.damageCut.n || 0; p.damageCut = null;
+      const before = n; n = Math.max(0, n - cut);
+      log(`${p.name}：受けるダメージを${before - n}減らした`);
+    }
+    if (n <= 0) { log(`${p.name} はダメージを受けなかった`); return false; }
     p.life = Math.max(0, p.life - n); log(`${p.name} に ${n} ダメージ（ライフ ${p.life}）`); fx('damage', String(n), {to: p.i});
     // ライフが０になるなら発動する復活能力。アイテムの「奇跡の復活」→【設置】の「その身を砕き、我を支えよ」の順
     if (p.life === 0) {
@@ -1456,6 +1810,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // 破壊されたら true を返す。逆鱗・ドラゴン・バリアー・ソウルガードなどで場に残っても、破壊はされたので true（『貫通』の判定に使う）
   async function destroy(c, ctx = {}) {
     if (!c || !areaOf(c)) return false;
+    if (c.d.undestroyable) { log(`${c.d.name} は破壊されない`); return false; }
+    // 不滅剣 デュランダル：相手のカードの効果では破壊されない（攻撃による破壊は受ける）
+    if (c.d.effectImmune && !ctx.by) { log(`${c.d.name} は効果では破壊されない`); return false; }
     const p = G.p[c.owner], area = areaOf(c);
     // 「破壊された時」に誘発する設置カード（ナザロの温泉宿・モンスター討伐！）。ソウルガードなどで場に残っても破壊されたので誘発する
     const killed = async () => {
@@ -1500,19 +1857,44 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     return true;
   }
   // 天竺 総一朗：君の場にいる枚数だけ、＜マジックワールド＞の魔法の使用コストをゲージ１少なくする
+  // ザガン・アスタロト：君の場にいる枚数だけ、《72柱》の魔法の使用コストをゲージ１少なくする（効果は重なる。公式Q474）
   const costOf = (p, c) => {
-    const down = c.d.type === 'spell' && c.d.world === 'マジックワールド' ? monsters(p).filter(x => x.d.costDown).length : 0;
+    let down = 0;
+    if (c.d.type === 'spell') {
+      if (c.d.world === 'マジックワールド') down += monsters(p).filter(x => x.d.costDown).length;
+      if (c.d.attr.includes('72柱')) down += monsters(p).filter(x => x.d.costDown72).length;
+    }
     return down ? {...c.d.cost, gauge: Math.max(0, (c.d.cost.gauge || 0) - down)} : c.d.cost;
   };
   // ライフを払うコストは、払った後にライフが残るときだけ払える
-  const canPay = (p, cost, self) => p.gauge.length >= (cost.gauge || 0) && p.hand.filter(x => x !== self).length >= (cost.discard || 0) && p.life > (cost.life || 0) && p.life > (cost.damage || 0);
+  // dropHero: ドロップの《英雄》が指定枚数以上（王剣エクスカリバーの装備条件）
+  // discardName: 手札から指定の名前を含むカードを1枚捨てる（王剣エクスカリバーの「聖杯」）
+  // sacrifice: 君の場のモンスターを指定枚数ドロップに置く（オースィラ・ガルド）
+  const canPay = (p, cost, self) => p.gauge.length >= (cost.gauge || 0) && p.hand.filter(x => x !== self).length >= (cost.discard || 0) && p.life > (cost.life || 0) && p.life > (cost.damage || 0)
+    && (cost.dropHero == null || p.drop.filter(isHero).length >= cost.dropHero)
+    && (cost.discardName == null || p.hand.some(x => x !== self && x.d.name.includes(cost.discardName)))
+    && (cost.sacrifice == null || monsters(p).length >= cost.sacrifice);
   // gauge: chooseGauge で選んだカード。選んでいないとき（能力のコストなど）は、ここで選ぶ
   async function pay(p, cost, gauge) {
     gauge ||= await chooseGauge(p, cost, null, false) || [];
-    for (let k = 0; k < (cost.discard || 0); k++) { const x = await pick(p, '捨てる手札を選ぶ', p.hand); remove(p.hand, x); p.drop.push(x); log(`${p.name}：${x.d.name} を捨てた`); }
+    for (let k = 0; k < (cost.discard || 0); k++) { const x = await pick(p, '捨てる手札を選ぶ', p.hand); await discardHand(p, x); }
+    if (cost.discardName) {
+      const x = await pick(p, `捨てる「${cost.discardName}」を選ぶ`, p.hand.filter(z => z.d.name.includes(cost.discardName)));
+      if (x) await discardHand(p, x);
+    }
+    for (let k = 0; k < (cost.sacrifice || 0); k++) {
+      const x = await pick(p, 'ドロップに置くモンスターを選ぶ', monsters(p));
+      if (x) { toDrop(x); log(`${p.name}：${x.d.name} をドロップに置いた（コスト）`); }
+    }
     for (const x of gauge) if (p.gauge.includes(x)) { remove(p.gauge, x); p.drop.push(x); }
     if (cost.life) payLife(p, cost.life);
     if (cost.damage) await damage(p, cost.damage);
+  }
+  // 手札からドロップに置く（「捨てられた時」の能力を誘発する）
+  async function discardHand(p, x) {
+    if (!x || !p.hand.includes(x)) return;
+    remove(p.hand, x); p.drop.push(x); log(`${p.name}：${x.d.name} を捨てた`);
+    if (x.d.onDiscard) await trigger(p, x, () => x.d.onDiscard(p, x), abilityText(x, /捨てられた時/));
   }
   // 発動した能力の文章。re に合う効果の行（なければ効果の行すべて）
   const abilityText = (c, re) => { const t = c.d.text.filter(x => x.startsWith('■')), m = t.filter(x => re.test(x)); return m.length ? m : t; };
@@ -1610,10 +1992,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const opts = [], seen = new Set();
     for (const c of q.hand) if (c.d.counter && canUse(q, c) && !seen.has(c.id)) { seen.add(c.id); opts.push({label: c.d.name, value: () => useCard(q, c), target: {uid: c.uid}}); }
     for (const c of q.hand) if (c.d.handCounter && c.d.handCounter.can(q, c) && !seen.has(c.id)) { seen.add(c.id); opts.push({label: `${c.d.name}：${c.d.handCounter.label}`, value: () => useAbility(q, c, c.d.handCounter), target: {uid: c.uid}}); }
-    for (const c of fieldCards(q)) if (c.d.fieldCounter && c.d.fieldCounter.can(q, c)) opts.push({label: `${c.d.name}：${c.d.fieldCounter.label}`, value: () => useAbility(q, c, c.d.fieldCounter), target: {uid: c.uid}});
+    for (const c of fieldCards(q)) if (c.d.fieldCounter && !abilityOff(c) && c.d.fieldCounter.can(q, c)) opts.push({label: `${c.d.name}：${c.d.fieldCounter.label}`, value: () => useAbility(q, c, c.d.fieldCounter), target: {uid: c.uid}});
     // 場のモンスターの【対抗】【起動】（ディミオスソードの「破壊してスタンド」など）。カードに「君のターン中」とあるので、その人のターンだけ出す。
     // ここは【対抗】の手順の中なので、相手に【対抗】を返させない（trigger ではなく ability を直接呼ぶ）
-    for (const c of fieldCards(q)) if (G.turn === q.i && c.d.counterAct && c.d.acts)
+    for (const c of fieldCards(q)) if (G.turn === q.i && c.d.counterAct && c.d.acts && !abilityOff(c))
       for (const a of c.d.acts(q, c)) opts.push({label: `${c.d.name}：${a.label}`, value: () => useAbility(q, c, a, {noRespond: true}), target: {uid: c.uid}});
     // 【設置】したカードのソウルから使う魔法・必殺技（忍び巻物の《忍法》、超・絶命陣の《秘剣》など）
     for (const s of q.sets) if (s.d.soulUse) for (const c of s.soul)
@@ -1680,7 +2062,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const old = p.field[area];
     if (old) {
       // 「〜の上に重ねる」コール：下のカードはソウルに入れる（ドラムブレイカー）
-      if (m.d.stackOn) {
+      // opts.stack は、重ねる先を選んだ効果（ジャックナイフ・ドラゴンの【起動】）で、重ねるカード側に stackOn がなくても重ねる
+      if (m.d.stackOn || opts.stack) {
         p.field[area] = null;
         m.soul.push(old, ...old.soul.splice(0));
         log(`${old.d.name} を ${m.d.name} のソウルに入れた`);
@@ -1704,6 +2087,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       const onEnter = typeof m.d.onEnter === 'function' ? (() => m.d.onEnter(p, m)) : m.d.onEnter;
       await trigger(p, m, onEnter, abilityText(m, /登場した時/));
     }
+    // 自分の場にモンスターが登場した時に誘発する設置カード（ひとときの夢）
+    if (areaOf(m) && !G.over) for (const s of [...p.sets]) if (s.d.onOwnEnter) await setAbility(p, s, 'onOwnEnter', /登場した時/, m);
     // 「このカードがドロップゾーンからコールされた時」（魔神童 飛雲丸）
     if (from === p.drop && m.d.onCallFromDrop && areaOf(m) && !G.over) {
       await trigger(p, m, () => m.d.onCallFromDrop(p, m), abilityText(m, /ドロップゾーンからコールされた時/));
@@ -1712,20 +2097,38 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (areaOf(m) && !G.over) for (const s of [...foe(p).sets]) if (s.d.onFoeEnter) await trigger(foe(p), s, () => s.d.onFoeEnter(foe(p), s, m), abilityText(s, /登場した時/));
   }
   async function equip(p, c) {
+    if (c.d.callCan && !c.d.callCan(p, c)) return;
+    if (c.d.canEquip && !c.d.canEquip(p, c)) return;
     const g = await chooseGauge(p, c.d.cost, c);
     if (!g) return;
+    // 装備コストのうち、場のカードを選んで動かすもの（ゴルドリッター）。ゲージを払う前に済ませる
+    if (c.d.equipCost) {
+      const x = await c.d.equipCost.declare(p, c);
+      if (!x) return;
+      if (!(await c.d.equipCost.pay(p, c, x))) return;
+    }
     remove(p.hand, c);
     await pay(p, c.d.cost, g);
+    // 装備の追加コスト（王剣エクスカリバーの「聖杯」を捨てるなど）。払えなければ装備しない
+    if (c.d.equipPay && await c.d.equipPay(p, c) === false) { p.drop.push(c); log(`${c.d.name} は装備できなかった`); return; }
     await respond(p, `${c.d.name}の装備`);
     if (G.over) { p.drop.push(c); return; }
     const old = p.field.item;
-    if (old) { toDrop(old); log(`${old.d.name} をドロップへ（装備を替えたため）`); }
+    if (old) {
+      // 『装備変更』：1ターンに1回、場のアイテムをドロップではなく手札に戻せる
+      if (c.d.equipChange && p.used.equipChange !== G.turnNo
+        && await ask(p, `『装備変更』：${old.d.name} を手札に戻す？`, [{label: '手札に戻す', value: true}, {label: 'ドロップに置く', value: false}], false, c)) {
+        p.used.equipChange = G.turnNo;
+        toZone(old, p.hand); log(`${old.d.name} を手札に戻した（装備変更）`);
+      } else { toDrop(old); log(`${old.d.name} をドロップへ（装備を替えたため）`); }
+    }
     p.field.item = c;
     log(`${p.name}：${c.d.name} を装備`);
     fx('equip', '装備', {card: cardView(c), by: p.name});
   }
   // 能力が発動したら、魔法と同じく場の真ん中に「能力発動」とそのカード、その能力の文章（text）を出してから解決する
   async function ability(p, c, fn, text) {
+    if (abilityOff(c)) { log(`${c.d.name} の能力は無効化されている`); return; }
     const e = {c, p, ability: true, text};
     G.casting.push(e); onChange();
     await sleep(castDelay * 0.7);
@@ -1775,6 +2178,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const sel = c.d.declare ? await c.d.declare(p, c) : undefined;
     const token = await respond(p, `${c.d.name}のキャスト`, {damage: dealsDamageText(c.d.text)});
     G.resp = prev;
+    // 戦乙女 全知のアルヴィドル：君の使うカード名に「大魔法」を含むカードは無効化されない
+    if (r.nullified && c.d.name.includes('大魔法') && fieldCards(p).some(x => x.d.noNullifyBigMagic)) {
+      r.nullified = false; log(`${c.d.name} は無効化されない`);
+    }
     if (r.nullified) log(`${c.d.name} は無効化された`);
     else {
       if (!G.over && c.d.play) await c.d.play(p, c, sel);
@@ -1798,10 +2205,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const d = c.d, o = [];
     if (G.phase === 'main') {
       const dkOK = !(p.field.item && p.field.item.d.restrictDK) || d.attr.includes('竜騎士');
-      if (d.type === 'monster' && !d.evolveFrom && dkOK && (!d.onceCall || p.nameUsed?.[`call:${d.name}`] !== G.turnNo) && canPay(p, d.cost, c) && (!d.callCan || d.callCan(p, c)) && (!d.stackOn || monsters(p).some(x => x.d.name.includes(d.stackOn)))) o.push({label: 'コール', value: () => chooseArea(p, c, false)});
+      if (d.type === 'monster' && !d.evolveFrom && dkOK && (!d.onceCall || p.nameUsed?.[`call:${d.name}`] !== G.turnNo) && canPay(p, d.cost, c) && (!d.callCan || d.callCan(p, c)) && (!d.stackOn || canStack(p, c))) o.push({label: 'コール', value: () => chooseArea(p, c, false)});
       if (d.type === 'monster' && dkOK && !p.buddyCalled && (d.name === p.buddy.d.name || d.myBuddy) && canPay(p, p.buddy.d.cost, c))
         o.push({label: `バディコール（${p.buddy.d.name}・ライフ+1）`, value: () => chooseArea(p, c, true)});
-      if (d.type === 'item' && canPay(p, d.cost, c)) o.push({label: '装備', value: () => equip(p, c)});
+      if (d.type === 'item' && canPay(p, d.cost, c) && (!d.callCan || d.callCan(p, c))) o.push({label: '装備', value: () => equip(p, c)});
       if ((d.type === 'spell' || (d.type === 'impact' && d.set)) && !d.onlyFromSoul && canUse(p, c)) o.push({label: 'キャスト', value: () => useCard(p, c)});
       if (d.handAct && d.handAct.can(p, c)) o.push({label: d.handAct.label, value: () => useAbility(p, c, d.handAct)});
     } else if (G.phase === 'attack' || G.phase === 'final') {
@@ -1834,6 +2241,13 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     for (const c of atk) if (c.d.onAttack && areaOf(c) && !G.over) {
       const onAttack = typeof c.d.onAttack === 'function' ? {run: () => c.d.onAttack(p, c, atk, target)} : {declare: () => c.d.onAttack.declare(p, c, atk, target), run: (pp, cc, sel) => c.d.onAttack.run(pp, cc, sel, atk, target)};
       await trigger(p, c, onAttack, abilityText(c, /攻撃した時/));
+    }
+    // 設置カードの「君の場の《英雄》が連携攻撃した時」（幻想の書 マビノギオン）
+    if (atk.length >= 2 && atk.some(isHero) && !G.over) {
+      for (const s of [...p.sets]) if (s.d.onHeroCoAttack && p.used[s.uid] !== G.turnNo) {
+        p.used[s.uid] = G.turnNo;
+        await setAbility(p, s, 'onHeroCoAttack', /連携攻撃した時/, atk);
+      }
     }
     await counterWindow();
     G.battle.window = false;
@@ -1980,7 +2394,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     if (G.phase === 'main' && p === a && c.owner === p.i) {
         // 場のカードの【起動】。無ければ【対抗】【起動】（ドラゴナックルの攻撃力＋2000など）を、カードを押して使える
-        const o = c.d.acts ? c.d.acts(p, c) : [], so = soulUseOptions(p, c);
+        const o = c.d.acts && !abilityOff(c) ? c.d.acts(p, c) : [], so = soulUseOptions(p, c);
         if (so.length) o.push(...so);
         // 忍び巻物などの「ソウルを見て使える」カードは、押したときにソウルの中身も帯に出す。
         // ソウルの《忍法》が【対抗】だけなら、メインでは使えないので、そのことも書いておく
@@ -1996,7 +2410,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
           }
           return;
         }
-        if (c.d.fieldCounter && c.d.fieldCounter.can(p, c)) {
+        if (c.d.fieldCounter && !abilityOff(c) && c.d.fieldCounter.can(p, c)) {
             const f = await ask(p, c.d.name, [{label: c.d.fieldCounter.label, value: true}], true, c);
             if (f) await useAbility(p, c, c.d.fieldCounter);
             return;
@@ -2017,7 +2431,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       // アタックフェイズ中にも使える【起動】（ディミオスソードの「破壊してスタンド」など）
       // レストしていないカード（ガイラムランスの「破壊して打撃力＋１」など）は、攻撃に使うか能力を使うかを聞く
       const canSelect = !c.rest && canAttack() && !(c.d.type === 'item' && a.field.center && !c.d.attackWithCenter);
-      if (c.d.actInAttack && c.d.acts && !G.sel.includes(c) && (c.rest || !G.sel.length)) {
+      if (c.d.actInAttack && c.d.acts && !abilityOff(c) && !G.sel.includes(c) && (c.rest || !G.sel.length)) {
         const o = c.d.acts(p, c);
         if (o.length) {
           const opts = canSelect ? [{label: '攻撃に選ぶ', value: 'attack'}, ...o] : o;
@@ -2205,7 +2619,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // この試合を再生するのに要るもの：種・ボットの席・全部の操作。G.seed0 は戻すで盤面を読み直しても残る
     // 演出の待ち時間を後から変える（再生画面：戻るときは待たずに打ち直し、そのあと進むときは演出を見せる）
     setCastDelay: ms => { castDelay = ms; },
-    replayLog: () => ({seed: G.seed0, botSeat, moves: moves ? moves.map(m => ({...m, a: {...m.a}})) : null}), get G() { return G; }, get busy() { return busy; }, pending, _: {D, fingerprint, handOptions, counterOptions, canAttack, canUse, monsters, foe, fieldCards, me, destroy, leave, toZone, val, has, sizeOf, damage}};
+    replayLog: () => ({seed: G.seed0, botSeat, moves: moves ? moves.map(m => ({...m, a: {...m.a}})) : null}), get G() { return G; }, get busy() { return busy; }, pending, _: {D, fingerprint, handOptions, counterOptions, canAttack, canUse, monsters, foe, fieldCards, me, destroy, leave, toZone, val, has, sizeOf, damage, attack, pay, discardHand}};
 }
 
 module.exports = {createGame, DECKS, imgFile};
