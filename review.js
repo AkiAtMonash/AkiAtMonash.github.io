@@ -279,6 +279,8 @@
         const fb = feedbackMap.get(rv.k) || {verdict: '', comment: ''};
         const botReason = rv.reason || (rv.botExplain && rv.botExplain.summary) || '';
         const aiReason = rv.aiReason || '';
+        // 確認だけの画面（checkOnly）：判定ボタン・コメント・「これで強くして」を出さない（押すと学習が走るため）
+        const checkOnly = !!((indexData && indexData.checkOnly) || rv.checkOnly);
 
         topbarEl.innerHTML = `
             <span class="rv-phase-chip">${esc(phaseLabel)}</span>
@@ -296,7 +298,10 @@
             </button>
         `).join('');
 
+        panelEl.classList.toggle('rv-check', checkOnly);
+        document.body.classList.toggle('rv-check-mode', checkOnly);
         panelEl.innerHTML = `
+            ${checkOnly && rv.promptTitle ? `<p class="rv-frame-title">${esc(rv.promptTitle)}</p>` : ''}
             <div class="rv-compare">
                 <button type="button" class="rv-move-card ai" id="rv-card-ai">
                     <div class="rv-move-head">
@@ -313,6 +318,7 @@
                     <p class="rv-reason">${esc(botReason)}</p>
                 </button>
             </div>
+            ${checkOnly ? `<p class="rv-check-note">${esc((indexData && indexData.checkNote) || '確認用です。返事は気になる場面だけ番号でチャットに')}</p>` : `
             <div class="rv-verdicts">${verdictHtml}</div>
             <div class="rv-input-row">
                 <input type="text" id="rv-comment" class="rv-comment-input" placeholder="コメント・指示（任意）" value="${esc(fb.comment || '')}">
@@ -321,7 +327,7 @@
             <div class="rv-cta-row">
                 <span class="rv-progress-text">判定 ${countDone()} / ${majorList.length}</span>
                 <button type="button" class="rv-submit-btn" id="rv-submit-all">これで強くして</button>
-            </div>
+            </div>`}
         `;
 
         const prevBtn = $id('rv-prev');

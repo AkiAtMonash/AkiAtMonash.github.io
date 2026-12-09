@@ -603,3 +603,10 @@ body.review-mode #my-hand .card {
         transition: none;
     }
 }
+
+/* 確認だけの画面（checkOnly）：手の説明を折り返して全部見せ、判定ボタンの代わりに一言出す */
+.rv-check .rv-move-name { white-space: normal; overflow: visible; text-overflow: clip; }
+.rv-check .rv-reason { display: block; -webkit-line-clamp: unset; overflow: visible; white-space: pre-line; }
+.rv-check-note { margin: 6px 0 0; font-size: 12px; font-weight: 700; color: var(--rv-ink); text-align: center; }
+.rv-check-mode .rv-top-title { display: none; }
+.rv-frame-title { margin: 0 0 6px; font-size: 13px; font-weight: 800; color: var(--rv-ink); }
