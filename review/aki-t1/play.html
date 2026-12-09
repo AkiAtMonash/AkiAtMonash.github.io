@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>先攻1ターン目：Akiさん｜ボット</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e14; color: #e8ecf3; font-family: system-ui, -apple-system, "Hiragino Sans", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  #top { padding: 8px 10px 4px; }
+  #title { font-size: 15px; font-weight: 800; line-height: 1.3; }
+  #sub { font-size: 12px; color: #aab3c2; margin-top: 2px; }
+  #scenes { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+  #scenes button { flex: 0 0 auto; padding: 4px 10px; border-radius: 999px; border: 1px solid #3a4252; background: #161b25; color: #e8ecf3; font-size: 13px; font-weight: 700; }
+  #scenes button.on { background: #e8ecf3; color: #0b0e14; }
+  #pause { margin-left: auto; }
+  #row { flex: 1; display: flex; gap: 6px; padding: 4px 6px; min-height: 0; }
+  .col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .who { text-align: center; font-weight: 900; font-size: 15px; padding: 4px 0; border-radius: 8px; }
+  .aki .who { background: #4c9aff; color: #fff; }
+  .bot .who { background: #f0b849; color: #1a1a1a; }
+  .cap { min-height: 2.7em; font-size: 12.5px; line-height: 1.35; padding: 4px 2px; }
+  .cap .ph { color: #aab3c2; }
+  .cap .act { font-weight: 800; }
+  .frame { flex: 1; position: relative; overflow: hidden; border-radius: 8px; border: 2px solid #283041; }
+  .aki .frame { border-color: #4c9aff; }
+  .bot .frame { border-color: #f0b849; }
+  .frame iframe { position: absolute; top: 0; left: 0; width: 400px; height: 720px; border: 0; transform-origin: 0 0; background: #0b0e14; }
+  #score { padding: 6px 10px 10px; font-size: 12.5px; line-height: 1.4; color: #cfd6e2; }
+  #score b { color: #fff; }
+</style>
+</head>
+<body>
+<div id="top">
+  <div id="title"></div>
+  <div id="sub"></div>
+  <div id="scenes"></div>
+</div>
+<div id="row">
+  <div class="col aki"><div class="who">Akiさんの手</div><div class="cap"></div><div class="frame"><iframe id="fa"></iframe></div></div>
+  <div class="col bot"><div class="who">ボットの手</div><div class="cap"></div><div class="frame"><iframe id="fb"></iframe></div></div>
+</div>
+<div id="score"></div>
+<script>
+(() => {
+  const base = location.pathname.replace(/[^/]*$/, '');
+  const STEP = 500, HOLD = 2500;
+  const init = `/review/?embed=1&review=${encodeURIComponent(base + 'init.json')}`;
+  const fa = document.getElementById('fa'), fb = document.getElementById('fb');
+  fa.src = init; fb.src = init;
+  let list = [], cur = 0, data = null, i = 0, timer = null, paused = false;
+  const cache = {};
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  function layout() {
+    for (const f of [fa, fb]) {
+      const box = f.parentElement; const s = Math.min(box.clientWidth / 400, box.clientHeight / 720);
+      f.style.transform = `scale(${s})`; f.style.left = Math.max(0, (box.clientWidth - 400 * s) / 2) + 'px';
+    }
+  }
+  addEventListener('resize', layout);
+  const ready = f => new Promise(res => { const ok = () => { try { return f.contentWindow.BF_REVIEW_HOST; } catch (e) { return null; } };
+    const t = setInterval(() => { if (ok() && f.contentDocument.readyState === 'complete') { clearInterval(t); setTimeout(res, 300); } }, 100); });
+  function show() {
+    const fr = data.frames, n = Math.max(fr.aki.length, fr.bot.length);
+    [['aki', fa], ['bot', fb]].forEach(([k, f]) => {
+      const arr = fr[k], j = Math.min(i, arr.length - 1), x = arr[j];
+      try { f.contentWindow.BF_REVIEW_HOST.setState(x.v); } catch (e) {}
+      const col = f.closest('.col');
+      col.querySelector('.cap').innerHTML = `<span class="ph">${esc(x.phase)}</span><br><span class="act">${esc(x.label)}</span>`;
+      col.classList.toggle('done', i >= arr.length - 1 && arr.length - 1 < n - 1);
+    });
+    return n;
+  }
+  async function load(k) {
+    cur = k; i = 0;
+    const s = list[k];
+    data = cache[s.file] || (cache[s.file] = await (await fetch(base + s.file)).json());
+    document.getElementById('title').textContent = `場面${s.n}：${s.deck}（先攻1ターン目・自分の番）`;
+    document.getElementById('sub').textContent = `相手：${s.opp}`;
+    [...document.querySelectorAll('#scenes button[data-k]')].forEach(b => b.classList.toggle('on', +b.dataset.k === k));
+    document.getElementById('score').innerHTML = `次の自分の番の終わりの勝つ見込み（想像${data.M}通りの平均）：<b>Akiさん ${data.aki.toFixed(2)}</b>／<b>ボット ${data.bot.toFixed(2)}</b>。Akiさんが上${data.akiUp}・ボットが上${data.botUp}。盤面は${data.w + 1}通り目`;
+  }
+  function tick() {
+    clearTimeout(timer);
+    if (paused) return;
+    const n = show();
+    if (i < n - 1) { i++; timer = setTimeout(tick, STEP); }
+    else timer = setTimeout(async () => { await load((cur + 1) % list.length); tick(); }, HOLD);
+  }
+  (async () => {
+    list = (await (await fetch(base + 'play.json')).json()).scenes;
+    const sc = document.getElementById('scenes');
+    sc.innerHTML = list.map((s, k) => `<button data-k="${k}">場面${s.n}</button>`).join('') + '<button id="pause">⏸ 止める</button>';
+    sc.querySelectorAll('button[data-k]').forEach(b => b.onclick = async () => { await load(+b.dataset.k); tick(); });
+    document.getElementById('pause').onclick = e => { paused = !paused; e.target.textContent = paused ? '▶ 動かす' : '⏸ 止める'; if (!paused) tick(); };
+    await Promise.all([ready(fa), ready(fb)]);
+    layout();
+    const q = +(new URLSearchParams(location.search).get('s') || 1) - 1;
+    await load(Math.max(0, Math.min(list.length - 1, q)));
+    tick();
+  })();
+})();
+</script>
+</body>
+</html>
