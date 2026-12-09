@@ -633,7 +633,7 @@
         const tag = (rv && rv.boardTag) || (s && s.boardTag);
         const role = (rv && rv.boardRole) || (s && s.boardRole);
         if (by || tag) {
-            const base = WHO[by] || (role === 'bot' ? WHO.bot : role === 'ai' ? {cls: 'other', text: ''} : {cls: 'other', text: String(by || '')});
+            const base = WHO[by] || (role === 'bot' ? WHO.bot : role === 'ai' ? {cls: 'aki', text: ''} : {cls: 'start', text: String(by || '')});
             return tag ? {cls: base.cls, text: String(tag)} : base;
         }
         const texts = [s && s.candLabel, rv && rv.candLabel, rv && rv.promptTitle, s && s.promptTitle, (rv && rv.phaseLabel) || (s && s.phaseLabel)]

@@ -785,9 +785,9 @@ html.rv-embed-who .rv-who { font-size: 22px; }
 }
 .rv-who-col { align-self: stretch; border-radius: 8px; padding: 4px 6px; font-size: 14px; }
 .rv-cmp-col.narrow .rv-who-col { font-size: 12px; }
-.rv-who-start { background: var(--rv-surface-3); border-color: var(--rv-border-strong); color: var(--rv-ink); }
-.rv-who-aki { background: #1f8f5a; border-color: var(--rv-green); color: #fff; }
-.rv-who-bot { background: var(--rv-gold); border-color: var(--rv-gold); color: var(--rv-bg); }
+.rv-who-start { background: #3a3f4b; border-color: #3a3f4b; color: #fff; }
+.rv-who-aki { background: var(--rv-blue); border-color: var(--rv-blue); color: #fff; }
+.rv-who-bot { background: var(--rv-gold); border-color: var(--rv-gold); color: #1a1a1a; }
 .rv-who-claude { background: #7a4cff; border-color: #a58bff; color: #fff; }
 .rv-who-other { background: var(--rv-blue); border-color: var(--rv-blue); color: #fff; }
 .rv-who-none { background: transparent; border-color: var(--rv-border); color: var(--rv-ink-muted); font-size: 11px; font-weight: 700; }
