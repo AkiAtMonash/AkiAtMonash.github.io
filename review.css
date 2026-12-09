@@ -188,7 +188,8 @@ body.review-mode #my-hand .card {
 
 /* ===== モバイル（Pixel 9a 縦1画面完結: 320px〜959px） ===== */
 html.review-mode {
-    --cwb: clamp(30px, min(calc((100vw - 24px) / 6.3), calc((100dvh - 404px) / 8.8)), 60px);
+    /* 上限は 60px だと広い画面（タブレット・PCの細い窓）でカードが小さく余白だらけになるので 110px まで */
+    --cwb: clamp(30px, min(calc((100vw - 24px) / 6.3), calc((100dvh - 404px) / 8.8)), 110px);
 }
 
 body.review-mode {
@@ -300,7 +301,7 @@ body.review-mode .life-display {
     font-size: clamp(16px, 4.5vw, 24px);
 }
 body.review-mode #my-hand .card {
-    --cw: clamp(32px, calc(var(--cwb) * 1.02), 54px);
+    --cw: clamp(32px, calc(var(--cwb) * 1.02), max(54px, calc(var(--cwb) * 0.9)));
     width: var(--cw);
     height: calc(var(--cw) * 1.42);
 }
@@ -610,8 +611,188 @@ body.review-mode #my-hand .card {
 .rv-check-note { margin: 6px 0 0; font-size: 12px; font-weight: 700; color: var(--rv-ink); text-align: center; }
 .rv-check-mode .rv-top-title { display: none; }
 .rv-frame-title { margin: 0 0 6px; font-size: 13px; font-weight: 800; color: var(--rv-ink); }
-.rv-check-mode #game-container { position: relative; }
-.rv-board-tag { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 30; padding: 4px 14px; border-radius: 999px; font-size: 15px; font-weight: 900; white-space: nowrap; pointer-events: none; background: #3a3f4b; color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
-.rv-board-tag.ai { background: var(--rv-blue); }
-.rv-board-tag.bot { background: var(--rv-gold); color: #1a1a1a; }
+
+/* ===== 横並び表示の中の1枚（?embed=1）：盤面だけを、枠いっぱいに ===== */
+html.rv-embed #rv-topbar,
+html.rv-embed #review-panel,
+html.rv-embed #rv-compare-view {
+    display: none !important;
+}
+html.review-mode.rv-embed {
+    --cwb: clamp(24px, min(calc((100vw - 30px) / 5.4), calc((100dvh - 20px) / 9.8)), 140px);
+}
+html.rv-embed body.review-mode #my-hand .card {
+    --cw: calc(var(--cwb) * 0.9);
+}
+html.rv-embed body.review-mode #app {
+    padding: 2px;
+    justify-content: flex-start;
+}
+
+/* ===== 同じ場面の候補を横に並べる画面 ===== */
+.rv-compare-btn {
+    color: var(--rv-ink);
+    border-color: var(--rv-blue);
+    background: var(--rv-blue-soft);
+}
+#rv-compare-view {
+    position: fixed;
+    inset: 0;
+    z-index: 700;
+    background: var(--rv-bg);
+    display: flex;
+    flex-direction: column;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.rv-cmp-bar {
+    flex: none;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    background: var(--rv-surface);
+    border-bottom: 1px solid var(--rv-border);
+}
+.rv-cmp-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.3;
+    color: var(--rv-ink);
+}
+.rv-cmp-row {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    margin: 0 auto;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+}
+.rv-cmp-row.big {
+    flex-wrap: nowrap;
+    align-content: stretch;
+    align-items: center;
+    justify-content: flex-start;
+    scroll-snap-type: x mandatory;
+}
+.rv-cmp-col {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    scroll-snap-align: center;
+}
+.rv-cmp-head {
+    align-self: stretch;
+    box-sizing: border-box;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 8px;
+    background: var(--rv-surface-2);
+    border: 1px solid var(--rv-border);
+}
+.rv-cmp-col.current .rv-cmp-head { border-color: var(--rv-blue); }
+.rv-cmp-no {
+    flex: none;
+    min-width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--rv-surface-3);
+    color: var(--rv-ink);
+    font-size: 11px;
+    font-weight: 800;
+    text-align: center;
+    line-height: 18px;
+}
+.rv-cmp-label {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.35;
+    color: var(--rv-ink);
+    overflow-wrap: anywhere;
+}
+.rv-cmp-frame {
+    position: relative;
+    overflow: hidden;
+    border-radius: 8px;
+    border: 1px solid var(--rv-border);
+    background: var(--rv-bg);
+}
+.rv-cmp-frame iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: 0;
+    transform-origin: 0 0;
+    background: var(--rv-bg);
+}
+.rv-cmp-go {
+    flex: none;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--rv-ink-muted);
+    white-space: nowrap;
+    line-height: 18px;
+}
+.rv-cmp-col.narrow .rv-cmp-go { display: none; }
+.rv-cmp-col.narrow .rv-cmp-label { font-size: 11px; }
+.rv-cmp-row:not(.big) { overflow-y: auto; }
+
+/* 上の帯：場面名（先攻/後攻・何ターン目など）が長いときは切らずに2行まで折り返す（並べるボタンと重ならないように） */
+#rv-topbar { height: auto; min-height: 38px; }
+#rv-topbar .rv-phase-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    border-radius: 10px;
+}
+#rv-topbar .rv-compare-btn { flex: none; }
+
+/* ===== 盤面が誰の手のあとか（大きく色分け） ===== */
+#rv-who-board { flex: none; display: flex; justify-content: center; }
+html.rv-embed:not(.rv-embed-who) #rv-who-board { display: none; }
+html.rv-embed-who .rv-who { font-size: 22px; }
+.rv-who {
+    box-sizing: border-box;
+    padding: 4px 14px;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 900;
+    line-height: 1.3;
+    text-align: center;
+    letter-spacing: 0.02em;
+    border: 2px solid transparent;
+}
+.rv-who-col { align-self: stretch; border-radius: 8px; padding: 4px 6px; font-size: 14px; }
+.rv-cmp-col.narrow .rv-who-col { font-size: 12px; }
+.rv-who-start { background: var(--rv-surface-3); border-color: var(--rv-border-strong); color: var(--rv-ink); }
+.rv-who-aki { background: #1f8f5a; border-color: var(--rv-green); color: #fff; }
+.rv-who-bot { background: var(--rv-gold); border-color: var(--rv-gold); color: var(--rv-bg); }
+.rv-who-claude { background: #7a4cff; border-color: #a58bff; color: #fff; }
+.rv-who-other { background: var(--rv-blue); border-color: var(--rv-blue); color: #fff; }
+.rv-who-none { background: transparent; border-color: var(--rv-border); color: var(--rv-ink-muted); font-size: 11px; font-weight: 700; }
 .rv-move-card.rv-dim { opacity: .45; }
+html.review-mode.rv-embed.rv-embed-who {
+    --cwb: clamp(24px, min(calc((100vw - 30px) / 5.4), calc((100dvh - 62px) / 9.8)), 140px);
+}
+.rv-cmp-label:empty { display: none; }
