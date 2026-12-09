@@ -300,6 +300,16 @@
 
         panelEl.classList.toggle('rv-check', checkOnly);
         document.body.classList.toggle('rv-check-mode', checkOnly);
+        // 確認用：この盤面が誰の手のあとかを、盤面の上に色付きで大きく出す（boardTag / boardRole）
+        {
+            const gc = document.getElementById('game-container');
+            let tag = document.getElementById('rv-board-tag');
+            if (gc && checkOnly && rv.boardTag) {
+                if (!tag) { tag = document.createElement('div'); tag.id = 'rv-board-tag'; gc.appendChild(tag); }
+                tag.textContent = rv.boardTag;
+                tag.className = 'rv-board-tag ' + (rv.boardRole || '');
+            } else if (tag) tag.remove();
+        }
         panelEl.innerHTML = `
             ${checkOnly && rv.promptTitle ? `<p class="rv-frame-title">${esc(rv.promptTitle)}</p>` : ''}
             <div class="rv-compare">
@@ -337,6 +347,8 @@
 
         const aiCard = $id('rv-card-ai');
         const botCard = $id('rv-card-bot');
+        if (checkOnly && rv.boardRole === 'ai' && botCard) botCard.classList.add('rv-dim');
+        if (checkOnly && rv.boardRole === 'bot' && aiCard) aiCard.classList.add('rv-dim');
         if (aiCard) aiCard.onclick = () => openDetailModal(`${actor}の手：${rv.want}`, aiReason);
         if (botCard) botCard.onclick = () => openDetailModal(`ボットの手：${rv.got}`, botReason);
 

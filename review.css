@@ -610,3 +610,8 @@ body.review-mode #my-hand .card {
 .rv-check-note { margin: 6px 0 0; font-size: 12px; font-weight: 700; color: var(--rv-ink); text-align: center; }
 .rv-check-mode .rv-top-title { display: none; }
 .rv-frame-title { margin: 0 0 6px; font-size: 13px; font-weight: 800; color: var(--rv-ink); }
+.rv-check-mode #game-container { position: relative; }
+.rv-board-tag { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 30; padding: 4px 14px; border-radius: 999px; font-size: 15px; font-weight: 900; white-space: nowrap; pointer-events: none; background: #3a3f4b; color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.rv-board-tag.ai { background: var(--rv-blue); }
+.rv-board-tag.bot { background: var(--rv-gold); color: #1a1a1a; }
+.rv-move-card.rv-dim { opacity: .45; }
