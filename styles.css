@@ -175,11 +175,11 @@ button.primary:hover { background: #ff5270; }
     /* 半段ずつの行。センターより半段手前にレフトとライトを置く（マットの六角形の並びに合わせる） */
     grid-template-rows: repeat(5, calc(var(--tile) / 2));
     grid-template-areas:
-        "gauge .    center .     drop"
-        "gauge left center right drop"
-        "gauge left .      right drop"
-        "life  set  flag   buddy deck"
-        "life  set  flag   buddy deck";
+        "gauge .    center pending drop"
+        "gauge left center right   drop"
+        "gauge left .      right   drop"
+        "life  set  flag   buddy   deck"
+        "life  set  flag   buddy   deck";
     gap: 3px;
     justify-items: center;
     padding: 2px;
@@ -190,11 +190,36 @@ button.primary:hover { background: #ff5270; }
     grid-template-areas:
         "deck  buddy flag   set  life"
         "deck  buddy flag   set  life"
-        "drop  right .      left gauge"
-        "drop  right center left gauge"
-        "drop  .     center .    gauge";
+        "drop  right .      left   gauge"
+        "drop  right center left   gauge"
+        "drop  pending center .    gauge";
 }
 .player-field.active-turn { border-color: rgba(0, 255, 240, 0.25); }
+
+/* 処理待ちのカード。空いているマス（自分のライトの上、相手のライトの下）に、左から処理する順で置く。
+   左のカードを上に重ね、右のカードは8割ほど見えるようにする。 */
+.pending-tile { background: none; border-color: transparent; box-shadow: none; }
+.pending-row {
+    position: absolute; left: 50%; bottom: 0; translate: -50% 0;
+    display: flex; align-items: flex-end; z-index: 9; pointer-events: none;
+}
+.opponent-side .pending-row { top: 0; bottom: auto; }
+.pending-row .pending-card {
+    position: relative; flex: none; margin-left: calc(var(--cw) * -0.2);
+    pointer-events: none;
+}
+.pending-row .pending-card:first-child { margin-left: 0; }
+.pending-row .pending-card:nth-child(1) { z-index: 10; }
+.pending-row .pending-card:nth-child(2) { z-index: 9; }
+.pending-row .pending-card:nth-child(3) { z-index: 8; }
+.pending-row .card {
+    width: var(--cw); height: calc(var(--cw) * 1.42);
+    rotate: 4deg; transform-origin: 50% 112%;
+    pointer-events: auto; border-width: 2px;
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.7), 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+.opponent-side .pending-row .card { rotate: 184deg; transform-origin: 50% 50%; }
+.opponent-side .pending-row .card .card-foot { rotate: 180deg; }
 
 .zone {
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -272,7 +297,72 @@ button.primary:hover { background: #ff5270; }
 .flag-name { font-size: 12px; text-align: center; padding: 0 4px; }
 .life.P1-theme { border: 2px solid var(--red); }
 .life.P2-theme { border: 2px solid var(--cyan); }
-.life-display { font-family: 'Orbitron', sans-serif; font-size: clamp(22px, 5vw, 34px); font-weight: 900; }
+/* ライフの数字は、3DS版と同じく太い縁取りの大きな白い数字で出す */
+.life-display {
+    font-family: 'Rajdhani', 'Hiragino Sans', sans-serif;
+    font-size: clamp(26px, 5vw, 40px);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1;
+    color: #fff;
+    text-shadow: 1.5px 1.5px 0 #0b0b10, -1.5px 1.5px 0 #0b0b10, 1.5px -1.5px 0 #0b0b10, -1.5px -1.5px 0 #0b0b10,
+                 0 3px 8px rgba(0, 0, 0, 0.6);
+}
+/* 数字のバッジ（3DS版の攻撃力・打撃力・防御力の形を借りる） */
+.card-kw-top {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 3;
+    padding: 0 18px 0 2px; background: rgba(0, 0, 0, 0.72); text-align: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+}
+/* 場のカードは、数字を枠の外の下に並べる（カードの絵を隠さない） */
+.card.on-field { overflow: visible; }
+.card.on-field img { border-radius: 3px; }
+.stat-badges {
+    position: absolute; left: 50%; bottom: -20px; transform: translateX(-50%);
+    z-index: 5;
+    display: flex; align-items: center; justify-content: center; gap: 2px;
+    pointer-events: none;
+}
+.badge {
+    font-family: 'Orbitron', sans-serif; font-weight: 900; line-height: 1;
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+}
+.badge.pow {
+    height: clamp(13px, calc(var(--cw) * 0.19), 22px);
+    min-width: clamp(22px, calc(var(--cw) * 0.4), 44px);
+    padding: 0 4px 0 6px;
+    font-size: clamp(8px, calc(var(--cw) * 0.105), 13px);
+    background: linear-gradient(180deg, #ff8a3d, #cf2a1a);
+    clip-path: polygon(14% 0, 100% 0, 100% 100%, 14% 100%, 0 50%);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.badge.def {
+    height: clamp(12px, calc(var(--cw) * 0.17), 20px);
+    min-width: clamp(18px, calc(var(--cw) * 0.34), 38px);
+    padding: 0 3px;
+    font-size: clamp(7px, calc(var(--cw) * 0.095), 12px);
+    background: linear-gradient(180deg, #66c8ff, #1668b8);
+    clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.badge.crit {
+    flex: none;
+    width: clamp(15px, calc(var(--cw) * 0.19), 21px);
+    height: clamp(15px, calc(var(--cw) * 0.19), 21px);
+    border-radius: 50%;
+    background: linear-gradient(180deg, #ffe680, #f0ae00);
+    color: #3a2b00; text-shadow: none;
+    font-size: clamp(8px, calc(var(--cw) * 0.1), 12px);
+    border: 1px solid rgba(90, 64, 0, 0.85);
+}
+/* ゲージの枚数は青い札に見えるように出す */
+.gauge .zone-count {
+    background: linear-gradient(180deg, #4d7fd6, #1f3d78);
+    border: 1px solid rgba(190, 220, 255, 0.6);
+    border-radius: 6px; padding: 0 5px; min-width: 20px; text-align: center;
+    color: #eaf4ff; font-size: 12px; line-height: 17px;
+}
 
 .card {
     width: var(--cw);
@@ -425,6 +515,13 @@ body.log-open #side-panel { transform: none; }
     /* 手札を扇形にせず、まっすぐ一列に並べる（回転と上下の弧をなくす）。全部を見せる必要はないので重なりはそのまま */
     #my-hand .card { rotate: 0deg; translate: 0; }
 }
+
+/* ===== 攻撃先の光の矢印 ===== */
+/* アタックフェイズで攻撃するカードを選んでいる間、対象の輪と短い矢印を盤面の上に重ねる（押せない） */
+#attack-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; overflow: visible; }
+#attack-arrows .attack-ring { animation: attack-ring 1.8s ease-in-out infinite; }
+@keyframes attack-ring { 0%, 100% { opacity: .85; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #attack-arrows .attack-ring { animation: none; } }
 
 /* ===== 3DS版に寄せた操作と演出 ===== */
 /* タップで選べるカード・置き場（コールできるエリア、破壊する相手など）は水色で光らせる */
@@ -594,17 +691,19 @@ body.peeking #cast-layer { opacity: 0.12; }
 .fx-cutin-text small { display: block; font-size: 0.4em; }
 .card.fx-cutin-card { --cw: 96px; }
 @keyframes fx-slide-flat { 0% { transform: translateX(60%); opacity: 0; } 20%, 85% { transform: translateX(0); opacity: 1; } 100% { opacity: 0; } }
+/* ダメージの数字は、3DS版と同じく黄色い太字に黒い縁取りで出す */
 .fx-number {
     position: absolute;
     transform: translate(-50%, -50%);
     font-family: 'Orbitron', sans-serif;
-    font-size: 54px;
+    font-size: 64px;
     font-weight: 900;
-    color: #ff3355;
-    text-shadow: 0 0 10px #000, 0 0 4px #000;
+    color: #ffca2c;
+    text-shadow: 4px 4px 0 #5a1d00, -4px 4px 0 #5a1d00, 4px -4px 0 #5a1d00, -4px -4px 0 #5a1d00,
+                 0 10px 22px rgba(0, 0, 0, 0.6);
     animation: fx-pop 1.4s ease-out forwards;
 }
-.fx-number.heal { color: #4dff88; }
+.fx-number.heal { color: #7dff9a; }
 @keyframes fx-pop { 0% { opacity: 0; scale: 1.8; } 15% { opacity: 1; scale: 1; } 70% { opacity: 1; } 100% { opacity: 0; translate: 0 24px; } }
 /* カードの動き：飛んでいる間だけ画面の一番上に置く */
 .card.flying { position: fixed; margin: 0; transform-origin: top left; z-index: 4600; pointer-events: none; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.7); }
@@ -777,3 +876,24 @@ body.review-mode #my-hand .card:not(:first-child) { margin-left: 7px; }
 .review-bar .idx { color: #999; }
 
 body.review-mode #my-hand .hand-row { transform: scale(.72); transform-origin: bottom center; }
+
+/* ソウル：モンスター（設置カード）の下に、少しずつずらして重ねる。下のカードは飾りなので押せない。
+   自分は右下へ、相手は左上へずらす（盤面の真ん中の線にかからない、点対称の向き） */
+.soul-stack { position: relative; flex: none; --sstep: clamp(3px, calc(var(--cw) * 0.07), 6px); }
+.soul-stack > .card { position: relative; z-index: 1; }
+.soul-stack > .card.soul-under {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 0;
+    pointer-events: none;
+    cursor: default;
+    translate: calc(var(--k) * var(--sstep)) calc(var(--k) * var(--sstep));
+    filter: brightness(0.75);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+.soul-stack.rested > .card.soul-under { transform: rotate(90deg) scale(0.8); }
+.opponent-side .soul-stack > .card.soul-under { translate: calc(var(--k) * var(--sstep) * -1) calc(var(--k) * var(--sstep) * -1); }
+.set-row .soul-stack { --sstep: clamp(2px, calc(var(--cw) * 0.05), 4px); }
+/* 画像のないカード（文字で出すカード）は、上の「ソウルN」の帯とカード名が重ならないよう名前を下げる */
+.card.text-only:has(.card-soul) .card-name { padding-top: 16px; }

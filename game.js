@@ -102,42 +102,7 @@ function renderModeChoice() {
 let T = new Map();
 // 対抗を決めるときに、演出と質問の帯をどけて盤面を見られるようにする。質問はサーバーが待ったままなので、答えは送られない
 let peeking = false, handUp = false;
-// 高速操作モード（演出短縮・アタック確認省略・使えない対抗の自動パス）。URL ?fast=1 または localStorage で記憶
-let fastMode = new URLSearchParams(location.search).get('fast') === '1' || (() => { try { return localStorage.getItem('bf_fast') === '1'; } catch (e) { return false; } })();
-let autoPassTurn = null, autoPassedPromptId = null;
 let autoGaugeLeft = 0, autoGaugePromptId = null;
-const setFastMode = v => {
-    fastMode = !!v;
-    try { localStorage.setItem('bf_fast', fastMode ? '1' : '0'); } catch (e) {}
-    render();
-};
-function shouldAutoPassCounter(pr) {
-    if (!S || REVIEW_URL || S.me === -1 || !pr || peeking) return -1;
-    if (!/^対抗を使うかを決めよう/.test(pr.title || '')) return -1;
-    const passIdx = (pr.labels || []).findIndex(l => /^パス$/.test(l));
-    if (passIdx < 0) return -1;
-    if (autoPassTurn !== null && autoPassTurn === S.turnNo) return passIdx;
-    if (!fastMode) return -1;
-    const me = S.players[S.me];
-    const cands = [
-        ...(me.hand || []),
-        ...['left', 'center', 'right', 'item'].map(a => me.field[a]).filter(Boolean),
-        ...(me.sets || []),
-    ].filter(c => c.counter || (c.text || []).some(t => /【対抗】/.test(t)));
-    if (!cands.length) return passIdx;
-    if (!S.battle && /(開始時|終了時|バトルの後|スタンドの後)/.test(pr.title)) {
-        const hasNonBattle = cands.some(c => {
-            const tx = (c.text || []).join('');
-            return !/攻撃中|バトルしている|破壊される(時|場合)/.test(tx);
-        });
-        if (!hasNonBattle) return passIdx;
-    }
-    if (S.battle && S.battle.by === S.me) {
-        const hasOffense = cands.some(c => /攻撃力＋|破壊する/.test((c.text || []).join('')));
-        if (!hasOffense) return passIdx;
-    }
-    return -1;
-}
 const setPeeking = v => {
     if (peeking === v) return;
     peeking = v;
@@ -189,26 +154,46 @@ function cardEl(c, {onTap, noZoom, showKw} = {}) {
     name.className = 'card-name';
     name.textContent = c.name;
     e.append(name);
-    // 下の帯：キーワード能力（場のカードだけ）と、攻撃力（赤）/打撃力/防御力（青）
+    // 数字の出し方。場のカードは3DS版と同じく、形の違うバッジで出す
+    // （攻撃力＝赤い炎、打撃力＝黄色い丸、防御力＝青い盾）。手札と山札は今までどおり細い文字の行で出す
     const foot = document.createElement('div');
     foot.className = 'card-foot';
-    if (showKw && c.kw && c.kw.length) {
-        const kw = document.createElement('span');
-        kw.className = 'card-kw';
-        kw.textContent = c.kw.join(' ');
-        foot.append(kw);
+    const badge = (cls, v) => { const s = document.createElement('span'); s.className = `badge ${cls}`; s.textContent = v; return s; };
+    if (showKw) {
+        e.classList.add('on-field');
+        if (c.kw && c.kw.length) {
+            const kw = document.createElement('span');
+            kw.className = 'card-kw card-kw-top';
+            kw.textContent = c.kw.join(' ');
+            e.append(kw);
+        }
+        if (c.pow !== null) {
+            // 3DS版と同じく、数字はカードの枠の外の下に並べる（攻撃力・打撃力・防御力の順）
+            const badges = document.createElement('div');
+            badges.className = 'stat-badges';
+            badges.append(badge('pow', c.pow), badge('crit', c.crit));
+            if (c.def !== null) badges.append(badge('def', c.def));
+            e.append(badges);
+        }
+    } else {
+        if (c.kw && c.kw.length) {
+            const kw = document.createElement('span');
+            kw.className = 'card-kw';
+            kw.textContent = c.kw.join(' ');
+            foot.append(kw);
+        }
+        if (c.pow !== null) {
+            const st = document.createElement('span');
+            st.className = 'card-stat';
+            const part = (cls, v) => { const s = document.createElement('span'); s.className = cls; s.textContent = v; return s; };
+            // 細いカードでは「/」のところでだけ折り返す（数字の途中では切らない）
+            const sep = () => [document.createTextNode('/'), document.createElement('wbr')];
+            st.append(part('stat-pow', c.pow), ...sep(), part('stat-crit', c.crit));
+            if (c.def !== null) st.append(...sep(), part('stat-def', c.def));
+            foot.append(st);
+        }
+        if (foot.childNodes.length) e.append(foot);
     }
-    if (c.pow !== null) {
-        const st = document.createElement('span');
-        st.className = 'card-stat';
-        const part = (cls, v) => { const s = document.createElement('span'); s.className = cls; s.textContent = v; return s; };
-        // 細いカードでは「/」のところでだけ折り返す（数字の途中では切らない）
-        const sep = () => [document.createTextNode('/'), document.createElement('wbr')];
-        st.append(part('stat-pow', c.pow), ...sep(), part('stat-crit', c.crit));
-        if (c.def !== null) st.append(...sep(), part('stat-def', c.def));
-        foot.append(st);
-    }
-    if (foot.childNodes.length) e.append(foot);
     if (c.soul) {
         const so = document.createElement('span');
         so.className = 'card-soul';
@@ -292,7 +277,7 @@ function showGaugePop(pr) {
     head.className = 'gauge-pop-head';
     const title = document.createElement('span');
     title.className = 'gauge-pop-title';
-    title.textContent = '使うゲージを選ぼう！';
+    title.textContent = '使うゲージを決めよう！';
     const leftEl = document.createElement('span');
     leftEl.className = 'gauge-pop-left';
     leftEl.innerHTML = `あと <b>${left}</b> 枚`;
@@ -365,7 +350,7 @@ function showGaugePop(pr) {
 
 function detailHTML(c) {
     const stat = c.type === 'monster' ? `サイズ${c.size}　攻撃力${c.pow}　打撃力${c.crit}　防御力${c.def}`
-        : c.type === 'item' ? `攻撃力${c.pow}　打撃力${c.crit}` : '';
+        : c.type === 'item' ? `攻撃力${c.pow}　打撃力${c.crit}${c.asMonster ? `　サイズ${c.size}　防御力${c.def}` : ''}` : '';
     const fallback = c.local ? `if(this.src.indexOf('${c.local}')<0)this.src='${c.local}';else ` : '';
     return `${c.img || c.local ? `<img src="${c.img || c.local}" alt="" onerror="${fallback}this.remove()">` : ''}
         <p><b>${c.name}</b></p>
@@ -391,10 +376,12 @@ const hidePreview = () => $('preview').classList.remove('show');
 function tile(cls, label, content) {
     const t = document.createElement('div');
     t.className = `zone mat-tile ${cls}`;
-    const l = document.createElement('span');
-    l.className = 'zone-label';
-    l.textContent = label;
-    t.append(l);
+    if (label) {
+        const l = document.createElement('span');
+        l.className = 'zone-label';
+        l.textContent = label;
+        t.append(l);
+    }
     for (const x of [].concat(content || [])) t.append(x);
     return t;
 }
@@ -407,7 +394,70 @@ function placed(c, opts) {
     const e = cardEl(c, {...opts, showKw: true});
     fieldNow.add(c.uid);
     if (fieldSeen && !fieldSeen.has(c.uid)) e.classList.add('just-placed');
-    return e;
+    return soulStack(c, e);
+}
+// ソウルは、カードの下に少しずつずらして重ねる（「ソウルを見る」を押さなくても、何が入っているかなんとなく分かるように）。
+// 「裏向きでソウルに入れる」カードのソウルと、相手に中身を見せない設置カードのソウルは裏向きで重ねる。
+// 下のカードは飾りなので、押せない・名前を持たない（振り返りの枠付けや、選ぶタップとぶつからないように）
+const SOUL_SHOWN = 4;  // 重ねて見せるのは上から4枚まで（多すぎると置き場からはみ出す）
+function soulStack(c, top) {
+    if (!c.soul) return top;
+    const st = document.createElement('div');
+    st.className = `soul-stack${c.rest ? ' rested' : ''}`;
+    const faceDown = c.soulFaceDown || !c.soulViews;
+    const list = faceDown ? Array.from({length: c.soul}, () => null) : c.soulViews;
+    const shown = list.slice(-SOUL_SHOWN);  // 後から入れたカードほど上（メインのカードの近く）
+    shown.forEach((sc, k) => {
+        const u = document.createElement('div');
+        u.className = `card soul-under${sc ? '' : ' face-down'}`;
+        u.style.setProperty('--k', shown.length - k);  // メインのカードからいくつ下か（1が一番近い）
+        const src = sc && (sc.img || sc.local);
+        if (src) {
+            const img = document.createElement('img');
+            img.alt = '';
+            img.src = src;
+            img.onerror = () => { if (sc.local && img.src.indexOf(sc.local) === -1) img.src = sc.local; else img.remove(); };
+            img.onload = () => u.classList.toggle('landscape', img.naturalWidth > img.naturalHeight);
+            u.append(img);
+        }
+        st.append(u);
+    });
+    st.append(top);
+    return st;
+}
+
+// ===== 処理待ちのカード（画面の手前の空きに、左から処理する順で置く） =====
+// 手札を選んだだけの段階では出さない。コール先・対象を選ぶ段階（プロンプトの pending）と、
+// すでに宣言して公開されている魔法・対抗（casting）のときだけ出す。
+// 相手の手札から選んでいる途中のカードは、相手の画面のプロンプトにだけ入る（こちらの state には来ない）。
+function pendingCards(p) {
+    const pr = S.prompt;
+    if (p.i === S.me && pr && pr.pending && pr.card) {
+        const out = [pr.card];
+        for (const c of pr.queue || []) if (c && c.uid !== pr.card.uid) out.push(c);
+        return out;
+    }
+    const casts = (S.casting || []).filter(x => x.by === p.name);
+    if (casts.length) {
+        const c = casts[casts.length - 1].card;
+        const out = [c];
+        if (p.i === S.me && pr && pr.pending) for (const x of pr.queue || []) if (x && x.uid !== c.uid) out.push(x);
+        return out;
+    }
+    return [];
+}
+function pendingRow(p) {
+    const cards = pendingCards(p);
+    if (!cards.length) return null;
+    const row = document.createElement('div');
+    row.className = 'pending-row';
+    for (const c of cards) {
+        const wrap = document.createElement('div');
+        wrap.className = 'pending-card';
+        wrap.append(cardEl(c));
+        row.append(wrap);
+    }
+    return row;
 }
 
 function side(p, el, mine) {
@@ -419,7 +469,7 @@ function side(p, el, mine) {
     lifeBox.textContent = p.life;
     // フラッグとアイテムは同じ置き場に重なっている。攻撃するカードを選んでいて相手のセンターが空いていれば、
     // フラッグでもアイテムでも、この置き場を押したらファイターを攻撃する（フラッグの細いところを狙わなくてよい）
-    const fighterTarget = !mine && S.turn === S.me && S.phase === 'attack' && S.sel.length > 0 && !f.center;
+    const fighterTarget = !mine && S.turn === S.me && S.phase === 'attack' && S.sel.length > 0 && (!f.center || S.sneak);
     const flagEl = cardEl(p.flagCard);
     const attacking = S.turn === S.me && S.phase === 'attack' && S.over === null;  // 攻撃の選択中は、場のカードのタップは選択に使う
     // 相手のモンスターをタップして攻撃するときは、押し間違えないよう「〇〇にアタックする？」を確かめる
@@ -439,6 +489,7 @@ function side(p, el, mine) {
         // 一番上のカードはタイルの飾り。タップはドロップ一覧を開くだけにして、カードのアップは出さない
         drop: tile('drop', 'ドロップ', [p.drop.length ? cardEl(p.drop[p.drop.length - 1], {noZoom: true}) : '', counter(p.drop.length)].filter(Boolean)),
         life: tile(`life ${p.i === 0 ? 'P1-theme' : 'P2-theme'}`, `${p.name} ライフ`, lifeBox),
+        pending: tile('pending-tile', '', pendingRow(p)),
     };
     tiles.drop.onclick = () => p.drop.length && showList(`${p.name} のドロップ`, p.drop);
     tiles.life.dataset.p = p.i;
@@ -461,13 +512,17 @@ function side(p, el, mine) {
 
 function hand(el, p, mine) {
     el.innerHTML = '';
+    // 使用宣言・コール先を選んでいるカードは、盤面の置き場所に出しているあいだ手札から隠す
+    // （サーバーの手札には、コール/使用が決まるまで残っている）
+    const hideUid = mine && S.prompt && S.prompt.pending && S.prompt.card ? S.prompt.card.uid : null;
+    const shown = p.hand ? p.hand.filter(c => c.uid !== hideUid) : null;
     const head = document.createElement('span');
     head.className = 'hand-label';
-    head.textContent = `${p.name}の手札（${p.handCount}）`;
+    head.textContent = `${p.name}の手札（${p.hand ? p.hand.length - (hideUid ? 1 : 0) : p.handCount}）`;
     el.append(head);
     const row = document.createElement('div');
     row.className = 'hand-row';
-    if (p.hand) for (const c of p.hand) row.append(cardEl(c, {onTap: mine ? (c => act({t: 'card', uid: c.uid})) : null}));
+    if (shown) for (const c of shown) row.append(cardEl(c, {onTap: mine ? (c => act({t: 'card', uid: c.uid})) : null}));
     else for (let k = 0; k < p.handCount; k++) row.append(backEl());
     // 自分の手札は扇形に開く。--k は真ん中から何枚目か（左が負）、--n は枚数
     const n = row.children.length;
@@ -537,7 +592,7 @@ function showPrompt(pr) {
         };
         box.append(b);
     });
-    // 対抗を決める質問には、演出と帯をどけて盤面を見るボタンと、手札を広げるボタン・このターン全部パスを添える
+    // 対抗を決める質問には、演出と帯をどけて盤面を見るボタンと、手札を広げるボタンを添える
     if (/対抗/.test(pr.title)) {
         const tools = document.createElement('div');
         tools.className = 'prompt-tools';
@@ -545,13 +600,6 @@ function showPrompt(pr) {
         look.textContent = '盤面を見る';
         look.onclick = () => setPeeking(true);
         tools.append(look, handToggle());
-        const passIdx = pr.labels.findIndex(l => /^パス$/.test(l));
-        if (passIdx >= 0) {
-            const skip = document.createElement('button');
-            skip.textContent = 'このターン全部パス';
-            skip.onclick = () => { autoPassTurn = S.turnNo; answer(passIdx); };
-            tools.append(skip);
-        }
         const head = document.createElement('div');
         head.className = 'prompt-head';
         head.append(title, tools);
@@ -589,7 +637,7 @@ function renderZoom() {
     const btns = $('zoom-buttons');
     btns.innerHTML = '';
     const add = (text, cls, fn) => { const b = document.createElement('button'); b.textContent = text; b.className = cls; b.onclick = fn; btns.append(b); };
-    // ソウルの中身を見るのは、このアップの「戻る」の横から。一覧を閉じたらこのアップに戻る
+    // ソウルの中身を見るのは「戻る」の上。一覧でカードを選んだら、そのカードのアップに「使う」を出す
     const addSoul = () => {
         if (!c.soulViews || !c.soulViews.length) return;
         add('ソウルを見る', '', () => {
@@ -598,11 +646,25 @@ function renderZoom() {
             showList(`${c.name}のソウル`, c.soulViews, () => { soulListOpen = false; openZoom(c); });
         });
     };
+    // ソウルのカードを使う選択肢は、サーバーが「いま使える」と判断したときだけ届く。
+    // その選択肢はカードのアップには並べず、ソウル一覧でカードを選んだときに「使う」として出す
+    const fromSoulList = !pr && soulListOpen && S.prompt && S.prompt.card && S.prompt.labels.some(l => /^ソウルの《.*》を使う$/.test(l));
     if (pr) pr.labels.forEach((l, i) => {
+        if (/^ソウルの《.*》を使う$/.test(l)) return;
         const back = /キャンセル|もどる/.test(l);
-        add(back ? '戻る' : l, back ? '' : 'primary', () => { zoomCard = null; answer(i); });
         if (back) addSoul();
+        add(back ? '戻る' : l, back ? '' : 'primary', () => { zoomCard = null; answer(i); });
     });
+    else if (fromSoulList) {
+        const lbl = S.prompt.labels.findIndex(l => l === `ソウルの《${c.name}》を使う`);
+        if (lbl >= 0) add('使う', 'primary', () => {
+            soulListOpen = false;
+            $('prompt').classList.remove('active');
+            zoomCard = null;
+            answer(lbl);
+        });
+        add('戻る', '', closeZoom);
+    }
     else { add('戻る', '', closeZoom); addSoul(); }
     box.classList.add('active');
     document.body.classList.add('zooming');
@@ -618,11 +680,19 @@ function switchTo(c, onTap) {
     setTimeout(() => onTap(c), 120);  // 取り消しの処理が終わってから次のカードを送る
 }
 
-// 画面だけで出す確認（サーバーには送らない）。アタックの押し間違いを防ぐ（高速モード時は即アタック）
+// 画面だけで出す確認（サーバーには送らない）。アタックの押し間違いを防ぐ
 let localConfirm = null;
 function confirmAttack(name, go) {
-    if (fastMode) { go(); return; }
-    localConfirm = {title: `${name}にアタックする？`, go};
+    localConfirm = {kind: 'attack', title: 'これでアタックする？', ok: 'はい', cancel: 'いいえ', go};
+    render();
+}
+// 3DS版と同じく、フェイズを進める前に「進む？」を確かめる
+function confirmNext() {
+    const title = S.phase === 'main' ? 'メインフェイズを終わらせてアタックフェイズへ進む？'
+        : S.phase === 'attack' ? 'アタックフェイズを終わらせてファイナルフェイズへ進む？'
+        : S.phase === 'final' ? 'ターンを終了する？'
+        : 'チャージを終わらせてメインフェイズへ進む？';
+    localConfirm = {kind: 'next', title, ok: 'はい', cancel: 'いいえ', go: () => act({t: 'next'})};
     render();
 }
 function showLocalConfirm() {
@@ -636,9 +706,19 @@ function showLocalConfirm() {
     const box = document.createElement('div');
     box.className = 'prompt-buttons';
     const add = (text, cls, fn) => { const b = document.createElement('button'); b.textContent = text; b.className = cls; b.onclick = fn; box.append(b); };
-    add('アタック', 'primary', () => { localConfirm = null; lc.go(); render(); });
-    add('キャンセル', '', () => { localConfirm = null; render(); });
-    bar.append(title, box);
+    add(lc.ok || 'アタック', 'primary', () => { localConfirm = null; lc.go(); render(); });
+    add(lc.cancel || 'キャンセル', '', () => { localConfirm = null; render(); });
+    // 対抗の確認と同じく、演出と帯をどけて盤面を見られるようにする
+    const tools = document.createElement('div');
+    tools.className = 'prompt-tools';
+    const look = document.createElement('button');
+    look.textContent = '盤面を見る';
+    look.onclick = () => setPeeking(true);
+    tools.append(look, handToggle());
+    const head = document.createElement('div');
+    head.className = 'prompt-head';
+    head.append(title, tools);
+    bar.append(head, box);
     bar.classList.add('active');
 }
 
@@ -721,7 +801,9 @@ function faceoff(b) {
         return w;
     };
     const left = sideEl(b.atk, `攻撃力 <b>${b.pow}</b><br>打撃力 <b>${b.crit}</b>`, 'atk');
-    const right = b.fighter ? sideEl([], `<b>ファイター</b><br>${b.fighter}`, 'def')
+    const right = b.fighter
+        ? (b.guard ? sideEl([b.guard], `防御力 <b>${b.guardDef === null ? '-' : b.guardDef}</b><br>${b.fighter}`, 'def')
+                   : sideEl([], `<b>ファイター</b><br>${b.fighter}`, 'def'))
         : sideEl(b.target ? [b.target] : [], `防御力 <b>${b.def === null ? '-' : b.def}</b>`, 'def');
     const vs = document.createElement('div');
     vs.className = 'faceoff-vs';
@@ -739,12 +821,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 function queueFx() {
     // 1手戻したら、戻す前に流れ始めた演出（攻撃・ダメージ・コール）は捨てる。
     // 演出の番号はサーバー側で戻さないので、このあと進めた分は普通に流れる。
-    // 「このターンは対抗をパス」「ゲージをまとめて払う」の自動選択も取り消す
-    // （戻したのに自動でパスされて、対抗を使えないように見えるのを防ぐ）
+    // 「ゲージをまとめて払う」の自動選択も取り消す
     if (S.undoSeq && S.undoSeq !== undoSeen) {
         undoSeen = S.undoSeq;
         fxQueue.length = 0;
-        autoPassTurn = null; autoPassedPromptId = null;
         autoGaugeLeft = 0; autoGaugePromptId = null;
     }
     if (fxSeen === null) { fxSeen = S.fx.length ? S.fx[S.fx.length - 1].seq : 0; return; }  // 開いたときに過去の演出は流さない
@@ -779,11 +859,12 @@ async function showFx(f) {
         const r = tileEl.getBoundingClientRect();
         el.className = `fx-number ${f.kind}`;
         el.textContent = f.kind === 'damage' ? `${f.text}↓` : f.text;
-        el.style.left = `${r.left + r.width / 2}px`;
-        el.style.top = `${r.top + r.height / 2}px`;
+        // 数字が画面の端で切れないよう、内側に収める（ライフの置き場は画面の左端・右端にある）
+        el.style.left = `${Math.min(Math.max(r.left + r.width / 2, 70), innerWidth - 70)}px`;
+        el.style.top = `${Math.min(Math.max(r.top + r.height / 2, 70), innerHeight - 70)}px`;
         layer.append(el);
-        setTimeout(() => el.remove(), fastMode ? 450 : 1400);
-        return wait(fastMode ? 120 : 500);
+        setTimeout(() => el.remove(), 1400);
+        return wait(500);
     } else if (f.kind === 'janken') {
         // 自分の手を左、相手の手を右に並べ、自分から見た勝ち負けを大きく出す（観戦者には P1・P2 の手）
         const me = S.me === 1 ? 1 : 0, mine = f.hands[me], theirs = f.hands[1 - me];
@@ -792,18 +873,18 @@ async function showFx(f) {
         el.innerHTML = `<div class="janken-hands"><div><small>${S.me === -1 ? 'P1' : '自分'}</small><span>${HAND[mine]}</span></div>`
             + `<b>VS</b><div><small>${S.me === -1 ? 'P2' : '相手'}</small><span>${HAND[theirs]}</span></div></div><div class="janken-result">${result}</div>`;
         layer.append(el);
-        await wait(fastMode ? 500 : 1900);
+        await wait(1900);
         el.remove();
         return;
     } else if (f.kind === 'chat') {
         el.className = 'fx-chat';
         el.textContent = `${f.by}「${f.text}」`;
         layer.append(el);
-        setTimeout(() => el.remove(), fastMode ? 1200 : 2500);
+        setTimeout(() => el.remove(), 2500);
         return;
     } else return;
     layer.append(el);
-    await wait(fastMode ? (f.kind === 'phase' || f.kind === 'turnend' ? 180 : 220) : (f.kind === 'phase' || f.kind === 'turnend' ? 900 : 1100));
+    await wait(f.kind === 'phase' || f.kind === 'turnend' ? 900 : 1100);
     el.remove();
 }
 
@@ -840,7 +921,7 @@ function fly(el, from, ghost) {
     el.style.visibility = 'hidden';
     const sx = from.width / to.width || 1, sy = from.height / to.height || 1;
     g.animate([{transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${sx}, ${sy})`}, {transform: 'none'}],
-        {duration: fastMode ? 120 : 450, easing: 'cubic-bezier(.2, .7, .3, 1)'}).onfinish = () => { g.remove(); el.style.visibility = ''; };
+        {duration: 450, easing: 'cubic-bezier(.2, .7, .3, 1)'}).onfinish = () => { g.remove(); el.style.visibility = ''; };
 }
 function animateMoves(before) {
     const counts = S.players.map(p => ({hand: p.handCount, gauge: p.gauge, drop: p.drop.length}));
@@ -893,11 +974,11 @@ function renderResult() {
         box.classList.remove('active'); return;
     }
     if (resultClosed) { box.classList.remove('active'); return; }
-    const won = S.over === S.me;
+    const won = S.over === S.me, drawn = S.over === -1;
     box.innerHTML = '';
     const big = document.createElement('div');
-    big.className = `result-big ${S.me === -1 ? '' : won ? 'win' : 'lose'}`;
-    big.textContent = S.me === -1 ? `${S.players[S.over].name} の勝利` : won ? '勝利！' : '敗北…';
+    big.className = `result-big ${drawn || S.me === -1 ? '' : won ? 'win' : 'lose'}`;
+    big.textContent = drawn ? '引き分け' : S.me === -1 ? `${S.players[S.over].name} の勝利` : won ? '勝利！' : '敗北…';
 
     // その試合に出した指摘と、いまの状態。中身は issue に書いてあるので、ここは入口だけ
     const list = document.createElement('div');
@@ -928,6 +1009,26 @@ function renderResult() {
     row.className = 'result-buttons';
     if (S.me !== -1) { const again = document.createElement('button'); again.className = 'primary'; again.textContent = '新しいゲーム'; again.onclick = () => act({t: 'new'}); row.append(again); }
     box.append(big, list, row);
+
+    // 勝利後は、デッキレシピをその場で開ける（あいさつはユーザーの指示で出さない）
+    if (S.me !== -1) {
+        const recipe = S.players[S.me] && S.players[S.me].deckRecipe;
+        if (recipe && recipe.length) {
+            const det = document.createElement('details');
+            det.className = 'result-deck';
+            det.style.cssText = 'max-width:560px;margin:8px auto;text-align:left;background:#1d1d24;border:1px solid #3a3a44;border-radius:8px;padding:8px 12px;color:#ddd';
+            const sum = document.createElement('summary');
+            sum.textContent = `デッキレシピ（${recipe.length}枚）`;
+            sum.style.cursor = 'pointer';
+            const listEl = document.createElement('div');
+            const count = new Map();
+            for (const c of recipe) count.set(c.name, (count.get(c.name) || 0) + 1);
+            listEl.innerHTML = [...count.entries()].map(([n, k]) => `${k}枚　${n}`).join('<br>');
+            listEl.style.cssText = 'margin-top:6px;line-height:1.6;font-size:13px';
+            det.append(sum, listEl);
+            box.append(det);
+        }
+    }
     box.classList.add('active');
 
     // 取れていなければ、取ってから描き直す
@@ -953,6 +1054,93 @@ document.getElementById('result').addEventListener('click', e => {
     renderResult();
 });
 
+// ===== 攻撃先の光の矢印 =====
+// アタックフェイズで攻撃するカードを選んでいる間、光っている相手を水色の輪で囲み、
+// 選んだカードから短い光の矢印を出す。盤面の上に重ねるだけで、タップは下のカードへそのまま通す。
+const SVGNS = 'http://www.w3.org/2000/svg';
+let attackArrowLayer = null;
+const svgNode = (tag, attrs) => {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+};
+function renderAttackArrows() {
+    if (!attackArrowLayer) {
+        attackArrowLayer = svgNode('svg', {id: 'attack-arrows', 'aria-hidden': 'true'});
+        $('game-container').append(attackArrowLayer);
+    }
+    attackArrowLayer.innerHTML = '';
+    if (!S || REVIEW_URL || S.over !== null || S.phase !== 'attack' || !S.sel.length) return;
+    const box = $('game-container').getBoundingClientRect();
+    if (!box.width) return;
+    attackArrowLayer.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+    // 攻撃している側と、攻撃される側。相手のターンでも、攻撃しているカードから自分のカードへ矢印を出す
+    const bottomSeat = S.me === -1 ? 0 : S.me;
+    const atkSide = S.turn === bottomSeat ? '#bottom' : '#top';
+    const defSide = atkSide === '#bottom' ? '#top' : '#bottom';
+    const atk = [...document.querySelectorAll(`${atkSide} .card[data-uid]`)].filter(x => S.sel.includes(+x.dataset.uid));
+    if (!atk.length) return;
+    const defender = S.players[1 - S.turn];
+    const targets = [...document.querySelectorAll(`${defSide} .monster-zone .card`)];
+    // 攻撃される側のセンターが空いているか、しのびなら、フラッグ（ファイター）も攻撃先になる
+    const flagTile = document.querySelector(`${defSide} .flag`);
+    const flagCard = flagTile && (flagTile.querySelector('.card') || flagTile);
+    if (flagCard && (!defender.field.center || S.sneak)) targets.push(flagCard);
+    if (!targets.length) return;
+    const defs = svgNode('defs', {});
+    const filter = svgNode('filter', {id: 'attack-glow', x: '-60%', y: '-60%', width: '220%', height: '220%'});
+    filter.append(svgNode('feGaussianBlur', {stdDeviation: '3', result: 'b'}));
+    const merge = svgNode('feMerge', {});
+    merge.append(svgNode('feMergeNode', {in: 'b'}), svgNode('feMergeNode', {in: 'SourceGraphic'}));
+    filter.append(merge);
+    defs.append(filter);
+    attackArrowLayer.append(defs);
+    const layer = svgNode('g', {});
+    const boxCenter = el => {
+        const r = el.getBoundingClientRect();
+        return {x: r.left - box.left + r.width / 2, y: r.top - box.top + r.height / 2, w: r.width, h: r.height};
+    };
+    // 対象を輪で囲む（角丸にして、カードの形に沿わせる）
+    const pad = 5;
+    for (const t of targets) {
+        const c = boxCenter(t);
+        const rw = c.w + pad * 2, rh = c.h + pad * 2, rx = Math.min(9, c.w * .08);
+        const r = {x: c.x - rw / 2, y: c.y - rh / 2, width: rw, height: rh, rx, fill: 'none'};
+        layer.append(svgNode('rect', {...r, stroke: '#bafffb', 'stroke-width': 1.4, opacity: .5}));
+        layer.append(svgNode('rect', {...r, stroke: '#00fff0', 'stroke-width': 2.5, 'filter': 'url(#attack-glow)', class: 'attack-ring'}));
+    }
+    // 選んだカードから、それぞれの対象へ短い矢印を出す（長い線を重ねず、行き先だけを示す）
+    let seq = 0;
+    for (const a of atk) {
+        const ac = boxCenter(a);
+        for (const t of targets) {
+            const tc = boxCenter(t);
+            const dx = tc.x - ac.x, dy = tc.y - ac.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+            // カードの少し外側から、相手の輪の手前まで。相手のカードの途中で止めない
+            const start = {x: ac.x + ux * (Math.max(ac.w, ac.h) / 2 + 2), y: ac.y + uy * (Math.max(ac.w, ac.h) / 2 + 2)};
+            const end = {x: tc.x - ux * (Math.max(tc.w, tc.h) / 2 + 8), y: tc.y - uy * (Math.max(tc.w, tc.h) / 2 + 8)};
+            // 短く途中で止めず、相手の手前（輪の内側）まで届かせる
+            const tip = {x: end.x, y: end.y};
+            if (Math.hypot(tip.x - start.x, tip.y - start.y) < 12) continue;
+            const id = `attack-line-${++seq}`;
+            const grad = svgNode('linearGradient', {id, gradientUnits: 'userSpaceOnUse', x1: start.x, y1: start.y, x2: tip.x, y2: tip.y});
+            grad.append(svgNode('stop', {offset: '0', 'stop-color': '#00fff0', 'stop-opacity': '.45'}));
+            grad.append(svgNode('stop', {offset: '.6', 'stop-color': '#7dfff7'}));
+            grad.append(svgNode('stop', {offset: '1', 'stop-color': '#ffffff'}));
+            defs.append(grad);
+            const line = {x1: start.x, y1: start.y, x2: tip.x, y2: tip.y, 'stroke-linecap': 'round'};
+            layer.append(svgNode('line', {...line, stroke: '#00fff0', 'stroke-width': 9, opacity: .45, filter: 'url(#attack-glow)'}));
+            layer.append(svgNode('line', {...line, stroke: `url(#${id})`, 'stroke-width': 3.4, opacity: .95, filter: 'url(#attack-glow)'}));
+            layer.append(svgNode('line', {...line, stroke: '#ffffff', 'stroke-width': 1.2, opacity: .8}));
+            const ang = Math.atan2(tip.y - start.y, tip.x - start.x), size = 12;
+            const head = [tip, {x: tip.x - size * Math.cos(ang - .45), y: tip.y - size * Math.sin(ang - .45)},
+                {x: tip.x - size * Math.cos(ang + .45), y: tip.y - size * Math.sin(ang + .45)}];
+            layer.append(svgNode('polygon', {points: head.map(p => `${p.x},${p.y}`).join(' '), fill: '#eaffff', filter: 'url(#attack-glow)'}));
+        }
+    }
+    attackArrowLayer.append(layer);
+}
+
 // ===== 全体 =====
 function render() {
     const before = snapshot();
@@ -963,7 +1151,8 @@ function render() {
     const ph = $('phase-indicator');
     ph.innerHTML = '';
     const part = t => { const s = document.createElement('span'); s.textContent = t; ph.append(s); };
-    if (S.over !== null) part(`${S.players[S.over].name} の勝ち！`);
+    if (S.over === -1) part('引き分け！');
+    else if (S.over !== null) part(`${S.players[S.over].name} の勝ち！`);
     else { part(`${S.turnNo}ターン目　`); part(`${S.players[S.turn].name}：${PHASE[S.phase]}`); }
 
     const btns = $('buttons');
@@ -980,11 +1169,14 @@ function render() {
         b.textContent = NEXT[S.phase];
         b.className = S.phase === 'attack' && S.sel.length ? '' : 'primary';
         b.dataset.action = 'next';
-        b.onclick = () => { if (!REVIEW_URL) act({t: 'next'}); };
+        // 3DS版と同じく、メイン・アタック・ファイナルの終わりは「進む？」を確かめる。
+        // チャージだけは「チャージしない」でそのまま進む。
+        b.onclick = () => {
+            if (REVIEW_URL) return;
+            if (S.phase === 'charge') act({t: 'next'});
+            else confirmNext();
+        };
         btns.append(b);
-    }
-    if (!REVIEW_URL && S.me !== -1) {
-        btn(fastMode ? '高速:ON' : '高速', () => setFastMode(!fastMode), fastMode ? 'on' : '');
     }
     // 「新しいゲーム」はめったに使わず押し間違えると困るので、ログと一緒に「メニュー」の引き出しに入れる
     btn('メニュー', e => { document.body.classList.toggle('log-open'); e.currentTarget.classList.toggle('on'); }, document.body.classList.contains('log-open') ? 'on' : '');
@@ -1022,32 +1214,29 @@ function render() {
     renderResult();
     animateMoves(before);
 
-    if (autoPassTurn !== null && autoPassTurn !== S.turnNo) autoPassTurn = null;
-    if (localConfirm && (S.prompt || S.turn !== S.me || S.phase !== 'attack' || !S.sel.length)) localConfirm = null;  // 場面が変わったら確認は取り下げる
+    if (localConfirm && localConfirm.kind === 'attack' && (S.prompt || S.turn !== S.me || S.phase !== 'attack' || !S.sel.length)) localConfirm = null;  // 場面が変わったら確認は取り下げる
+if (localConfirm && localConfirm.kind === 'next' && (S.prompt || S.turn !== S.me || !NEXT[S.phase])) localConfirm = null;
     // 質問が終わったら、盤面を見るモードと広げた手札を元に戻す
-    if (!S.prompt) { if (peeking) setPeeking(false); if (handUp) setHandUp(false); autoGaugeLeft = 0; }
+    if (!S.prompt && !localConfirm) { if (peeking) setPeeking(false); if (handUp) setHandUp(false); autoGaugeLeft = 0; }
     // ゲージを選ぶ質問は、盤面のゲージゾーンを大きくしたポップアップで選ばせる（帯は出さない）
     const gp = gaugePickPrompt(S.prompt);
     if (gp && !peeking) { hidePrompt(); showGaugePop(gp); }
     else {
         autoGaugeLeft = 0;
         hideGaugePop();
-        if (S.prompt && !zoomPrompt()) {
-            const autoIdx = shouldAutoPassCounter(S.prompt);
-            if (autoIdx >= 0 && autoPassedPromptId !== S.prompt.id) {
-                const pid = S.prompt.id;
-                autoPassedPromptId = pid;
-                setTimeout(() => { if (S && S.prompt && S.prompt.id === pid) answer(autoIdx); }, 50);
-            }
-            showPrompt(S.prompt);
-        } else if (localConfirm) showLocalConfirm(); else hidePrompt();
+        if (S.prompt && !zoomPrompt()) showPrompt(S.prompt);
+        else if (localConfirm) showLocalConfirm();
+        else hidePrompt();
     }
     renderZoom();
     renderModeChoice();
     if (window.BF_REVIEW && window.BF_REVIEW.afterRender) window.BF_REVIEW.afterRender(S);
     else markReview();
+    renderAttackArrows();
     if (!REVIEW_URL) autoPass();
 }
+
+window.addEventListener('resize', () => { if (S) renderAttackArrows(); });
 
 // PC操作を速くするキーボード操作（Space: 対抗パス／アタック確定、Enter: 主ボタン／次フェイズ、Esc: キャンセル・戻る、1〜9: 選択肢）
 document.addEventListener('keydown', e => {
@@ -1065,11 +1254,11 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
         if (zoomActive) return clickMatch('#zoom-buttons button', /戻る|キャンセル/);
         if (gpActive) return clickMatch('#gauge-pop button', /キャンセル/);
-        if (barActive) return clickMatch('#prompt-bar .prompt-buttons button', /キャンセル|パス|もどる|移動しない/);
+        if (barActive) return clickMatch('#prompt-bar .prompt-buttons button', /キャンセル|パス|もどる|移動しない|いいえ/);
         return;
     }
     if (e.key === ' ' || e.code === 'Space') {
-        if (barActive && clickMatch('#prompt-bar .prompt-buttons button', /^パス$|^アタック$/)) return;
+        if (barActive && clickMatch('#prompt-bar .prompt-buttons button', /^パス$|^アタック$|^はい$/)) return;
         return;
     }
     if (e.key === 'Enter') {
