@@ -1093,25 +1093,36 @@ function renderAttackArrows() {
         $('game-container').append(attackArrowLayer);
     }
     attackArrowLayer.innerHTML = '';
-    if (!S || REVIEW_URL || S.over !== null || S.phase !== 'attack' || !S.sel.length) return;
+    if (!S || REVIEW_URL || S.over !== null) return;
+    const b = S.battle && S.battle.atk && S.battle.atk.length ? S.battle : null;
+    // バトル前（攻撃先を選ぶ途中）の候補矢印は、自分のターンのときだけ出す。相手のターンは攻撃先が決まったあと（S.battle）だけ出す
+    if (!b && (S.phase !== 'attack' || !S.sel.length || S.me !== S.turn)) return;
     const box = $('game-container').getBoundingClientRect();
     if (!box.width) return;
     attackArrowLayer.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
-    // 攻撃している側と、攻撃される側。相手のターンでも、攻撃しているカードから自分のカードへ矢印を出す
+    // 攻撃している側と、攻撃される側。バトル中は選んだ攻撃先1つだけ、バトル前は自分の選べる対象すべてへ矢印を出す
     const bottomSeat = S.me === -1 ? 0 : S.me;
-    const atkSide = S.turn === bottomSeat ? '#bottom' : '#top';
+    const atkSeat = b ? b.by : S.turn;
+    const atkSide = atkSeat === bottomSeat ? '#bottom' : '#top';
     const defSide = atkSide === '#bottom' ? '#top' : '#bottom';
-    const atk = [...document.querySelectorAll(`${atkSide} .card[data-uid]`)].filter(x => S.sel.includes(+x.dataset.uid));
+    const atkUids = b ? b.atk.map(c => c.uid) : S.sel;
+    const atk = [...document.querySelectorAll(`${atkSide} .card[data-uid]`)].filter(x => atkUids.includes(+x.dataset.uid));
     if (!atk.length) return;
-    const defender = S.players[1 - S.turn];
-    const targets = [...document.querySelectorAll(`${defSide} .monster-zone .card`)];
-    // 攻撃される側のセンターが空いているか、しのびなら、フラッグ（ファイター）も攻撃先になる
     const flagTile = document.querySelector(`${defSide} .flag`);
     const flagCard = flagTile && (flagTile.querySelector('.card') || flagTile);
-    if (flagCard && (!defender.field.center || S.sneak)) targets.push(flagCard);
+    let targets = [];
+    if (b) {
+        if (b.target) targets = [...document.querySelectorAll(`${defSide} .monster-zone .card[data-uid]`)].filter(x => +x.dataset.uid === b.target.uid);
+        else if (b.fighter && flagCard) targets = [flagCard];
+    } else {
+        const defender = S.players[1 - atkSeat];
+        targets = [...document.querySelectorAll(`${defSide} .monster-zone .card`)];
+        // 攻撃される側のセンターが空いているか、しのびなら、フラッグ（ファイター）も攻撃先になる
+        if (flagCard && (!defender.field.center || S.sneak)) targets.push(flagCard);
+    }
     if (!targets.length) return;
     const defs = svgNode('defs', {});
-    const filter = svgNode('filter', {id: 'attack-glow', x: '-60%', y: '-60%', width: '220%', height: '220%'});
+    const filter = svgNode('filter', {id: 'attack-glow', filterUnits: 'userSpaceOnUse', x: 0, y: 0, width: box.width, height: box.height});
     filter.append(svgNode('feGaussianBlur', {stdDeviation: '3', result: 'b'}));
     const merge = svgNode('feMerge', {});
     merge.append(svgNode('feMergeNode', {in: 'b'}), svgNode('feMergeNode', {in: 'SourceGraphic'}));
@@ -1132,33 +1143,87 @@ function renderAttackArrows() {
         layer.append(svgNode('rect', {...r, stroke: '#bafffb', 'stroke-width': 1.4, opacity: .5}));
         layer.append(svgNode('rect', {...r, stroke: '#00fff0', 'stroke-width': 2.5, 'filter': 'url(#attack-glow)', class: 'attack-ring'}));
     }
-    // 選んだカードから、それぞれの対象へ短い矢印を出す（長い線を重ねず、行き先だけを示す）
     let seq = 0;
-    for (const a of atk) {
-        const ac = boxCenter(a);
+    const drawArrow = (start, tc, bold = false) => {
+        const dx = tc.x - start.x, dy = tc.y - start.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+        const tip = {x: tc.x - ux * (Math.max(tc.w, tc.h) / 2 + 8), y: tc.y - uy * (Math.max(tc.w, tc.h) / 2 + 8)};
+        if (Math.hypot(tip.x - start.x, tip.y - start.y) < 12) return;
+        const id = `attack-line-${++seq}`;
+        const grad = svgNode('linearGradient', {id, gradientUnits: 'userSpaceOnUse', x1: start.x, y1: start.y, x2: tip.x, y2: tip.y});
+        grad.append(svgNode('stop', {offset: '0', 'stop-color': '#00fff0', 'stop-opacity': '.5'}));
+        grad.append(svgNode('stop', {offset: '.6', 'stop-color': '#7dfff7'}));
+        grad.append(svgNode('stop', {offset: '1', 'stop-color': '#ffffff'}));
+        defs.append(grad);
+        const line = {x1: start.x, y1: start.y, x2: tip.x, y2: tip.y, 'stroke-linecap': 'round'};
+        layer.append(svgNode('line', {...line, stroke: '#00fff0', 'stroke-width': bold ? 11 : 9, opacity: .45, filter: 'url(#attack-glow)'}));
+        layer.append(svgNode('line', {...line, stroke: `url(#${id})`, 'stroke-width': bold ? 4.2 : 3.4, opacity: .95, filter: 'url(#attack-glow)'}));
+        layer.append(svgNode('line', {...line, stroke: '#ffffff', 'stroke-width': bold ? 1.5 : 1.2, opacity: .85}));
+        const ang = Math.atan2(tip.y - start.y, tip.x - start.x), size = bold ? 13 : 12;
+        const head = [tip, {x: tip.x - size * Math.cos(ang - .45), y: tip.y - size * Math.sin(ang - .45)},
+            {x: tip.x - size * Math.cos(ang + .45), y: tip.y - size * Math.sin(ang + .45)}];
+        layer.append(svgNode('polygon', {points: head.map(p => `${p.x},${p.y}`).join(' '), fill: '#eaffff', filter: 'url(#attack-glow)'}));
+    };
+    const attackerField = (S.players[atkSeat] && S.players[atkSeat].field) || {};
+    const areaOfUid = uid => ['left', 'center', 'right', 'item'].find(k => attackerField[k] && attackerField[k].uid === uid) || '';
+    const atkCenters = atk.map(a => ({...boxCenter(a), area: areaOfUid(+a.dataset.uid)}));
+    if (atkCenters.length === 1) {
+        // 単体攻撃：選んだカードから各対象へ矢印を出す
+        const ac = atkCenters[0];
         for (const t of targets) {
             const tc = boxCenter(t);
             const dx = tc.x - ac.x, dy = tc.y - ac.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
-            // カードの少し外側から、相手の輪の手前まで。相手のカードの途中で止めない
             const start = {x: ac.x + ux * (Math.max(ac.w, ac.h) / 2 + 2), y: ac.y + uy * (Math.max(ac.w, ac.h) / 2 + 2)};
-            const end = {x: tc.x - ux * (Math.max(tc.w, tc.h) / 2 + 8), y: tc.y - uy * (Math.max(tc.w, tc.h) / 2 + 8)};
-            // 短く途中で止めず、相手の手前（輪の内側）まで届かせる
-            const tip = {x: end.x, y: end.y};
-            if (Math.hypot(tip.x - start.x, tip.y - start.y) < 12) continue;
-            const id = `attack-line-${++seq}`;
-            const grad = svgNode('linearGradient', {id, gradientUnits: 'userSpaceOnUse', x1: start.x, y1: start.y, x2: tip.x, y2: tip.y});
-            grad.append(svgNode('stop', {offset: '0', 'stop-color': '#00fff0', 'stop-opacity': '.45'}));
-            grad.append(svgNode('stop', {offset: '.6', 'stop-color': '#7dfff7'}));
-            grad.append(svgNode('stop', {offset: '1', 'stop-color': '#ffffff'}));
-            defs.append(grad);
-            const line = {x1: start.x, y1: start.y, x2: tip.x, y2: tip.y, 'stroke-linecap': 'round'};
-            layer.append(svgNode('line', {...line, stroke: '#00fff0', 'stroke-width': 9, opacity: .45, filter: 'url(#attack-glow)'}));
-            layer.append(svgNode('line', {...line, stroke: `url(#${id})`, 'stroke-width': 3.4, opacity: .95, filter: 'url(#attack-glow)'}));
-            layer.append(svgNode('line', {...line, stroke: '#ffffff', 'stroke-width': 1.2, opacity: .8}));
-            const ang = Math.atan2(tip.y - start.y, tip.x - start.x), size = 12;
-            const head = [tip, {x: tip.x - size * Math.cos(ang - .45), y: tip.y - size * Math.sin(ang - .45)},
-                {x: tip.x - size * Math.cos(ang + .45), y: tip.y - size * Math.sin(ang + .45)}];
-            layer.append(svgNode('polygon', {points: head.map(p => `${p.x},${p.y}`).join(' '), fill: '#eaffff', filter: 'url(#attack-glow)'}));
+            drawArrow(start, tc, false);
+        }
+    } else {
+        // 連携攻撃（案A：合流点つき）：選んだカードから合流点へ細い光の線を集め、そこから各対象へ1本ずつ矢印を出す
+        const dir = atkSide === '#bottom' ? -1 : 1; // 自分側は上(-1)、相手側は下(+1)が敵方向
+        const hubX = atkCenters.reduce((s, c) => s + c.x, 0) / atkCenters.length;
+        const avgY = atkCenters.reduce((s, c) => s + c.y, 0) / atkCenters.length;
+        const centerEl = document.querySelector(`${atkSide} .center .card[data-uid]`);
+        const centerBox = centerEl ? boxCenter(centerEl) : null;
+        const areas = new Set(atkCenters.map(c => c.area));
+        const isCenterItem = areas.size === 2 && areas.has('center') && areas.has('item');
+        const isLeftRight = areas.size === 2 && areas.has('left') && areas.has('right');
+        const clearCenterY = cb => cb.y + dir * (cb.h / 2 + 34);
+        let hubY;
+        if (isCenterItem) {
+            const cBox = atkCenters.find(c => c.area === 'center') || centerBox;
+            hubY = clearCenterY(cBox);
+        } else if (isLeftRight && centerBox) {
+            hubY = clearCenterY(centerBox);
+        } else if (centerBox && Math.abs(hubX - centerBox.x) < centerBox.w * 0.65 && Math.abs(avgY - centerBox.y) < centerBox.h / 2 + 12) {
+            hubY = clearCenterY(centerBox);
+        } else {
+            hubY = avgY + dir * 12;
+        }
+        const hub = {x: hubX, y: hubY};
+        for (const ac of atkCenters) {
+            let sx = ac.x, sy = ac.y, qx, qy;
+            if (isCenterItem && ac.area === 'center') {
+                sx = ac.x; sy = ac.y + dir * (ac.h / 2 + 2);
+                qx = (sx + hub.x) / 2; qy = (sy + hub.y) / 2;
+            } else if (isCenterItem && ac.area === 'item') {
+                const cBox = atkCenters.find(c => c.area === 'center') || centerBox;
+                sx = ac.x + ac.w * 0.45; sy = ac.y + dir * (ac.h * 0.25);
+                qx = cBox.x + cBox.w * 0.95; qy = cBox.y;
+            } else {
+                const dx = hub.x - ac.x, dy = hub.y - ac.y, d = Math.hypot(dx, dy) || 1;
+                sx = ac.x + (dx / d) * (ac.w * 0.45);
+                sy = ac.y + (dy / d) * (ac.h * 0.45);
+                qx = (sx + hub.x) / 2;
+                qy = (sy + hub.y) / 2 + dir * 10;
+            }
+            const dPath = `M ${sx} ${sy} Q ${qx} ${qy} ${hub.x} ${hub.y}`;
+            layer.append(svgNode('path', {d: dPath, fill: 'none', stroke: '#ffd84d', 'stroke-width': 5, opacity: .35, filter: 'url(#attack-glow)'}));
+            layer.append(svgNode('path', {d: dPath, fill: 'none', stroke: '#ffe88a', 'stroke-width': 2.2, 'stroke-linecap': 'round', opacity: .95}));
+        }
+        layer.append(svgNode('circle', {cx: hub.x, cy: hub.y, r: 6, fill: '#fff8d1', stroke: '#00fff0', 'stroke-width': 2.5, filter: 'url(#attack-glow)'}));
+        for (const t of targets) {
+            const tc = boxCenter(t);
+            const dx = tc.x - hub.x, dy = tc.y - hub.y, d = Math.hypot(dx, dy) || 1;
+            const start = {x: hub.x + (dx / d) * 7, y: hub.y + (dy / d) * 7};
+            drawArrow(start, tc, true);
         }
     }
     attackArrowLayer.append(layer);
