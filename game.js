@@ -208,6 +208,7 @@ function cardEl(c, {onTap, noZoom, showKw} = {}) {
     // 攻撃するカードや攻撃先を選ぶタップ、光っている対象を選ぶタップでは、アップにしない
     e.onclick = () => {
         showPreview(c);
+        if (REVIEW_URL) { if (!noZoom) openZoom(c); return; }
         if (targetable) answer(T.get(`u${c.uid}`));
         else if (noZoom) { if (onTap) onTap(c); }
         else { openZoom(c); if (onTap) switchTo(c, onTap); }
@@ -469,9 +470,9 @@ function side(p, el, mine) {
     lifeBox.textContent = p.life;
     // フラッグとアイテムは同じ置き場に重なっている。攻撃するカードを選んでいて相手のセンターが空いていれば、
     // フラッグでもアイテムでも、この置き場を押したらファイターを攻撃する（フラッグの細いところを狙わなくてよい）
-    const fighterTarget = !mine && S.turn === S.me && S.phase === 'attack' && S.sel.length > 0 && (!f.center || S.sneak);
+    const fighterTarget = !REVIEW_URL && !mine && S.turn === S.me && S.phase === 'attack' && S.sel.length > 0 && (!f.center || S.sneak);
     const flagEl = cardEl(p.flagCard);
-    const attacking = S.turn === S.me && S.phase === 'attack' && S.over === null;  // 攻撃の選択中は、場のカードのタップは選択に使う
+    const attacking = !REVIEW_URL && S.turn === S.me && S.phase === 'attack' && S.over === null;  // 攻撃の選択中は、場のカードのタップは選択に使う
     // 相手のモンスターをタップして攻撃するときは、押し間違えないよう「〇〇にアタックする？」を確かめる
     const attackTarget = attacking && !mine && S.sel.length > 0;
     const fieldOpts = {onTap: attackTarget ? c => confirmAttack(c.name, () => tap(c)) : tap, noZoom: attacking};
@@ -491,7 +492,8 @@ function side(p, el, mine) {
         life: tile(`life ${p.i === 0 ? 'P1-theme' : 'P2-theme'}`, `${p.name} ライフ`, lifeBox),
         pending: tile('pending-tile', '', pendingRow(p)),
     };
-    tiles.drop.onclick = () => p.drop.length && showList(`${p.name} のドロップ`, p.drop);
+    tiles.drop.classList.toggle('has-cards', p.drop.length > 0);
+    tiles.drop.onclick = () => p.drop.length && showList(`${p.name} のドロップ（${p.drop.length}枚）`, p.drop);
     tiles.life.dataset.p = p.i;
     // ファイターを攻撃できるときは、置き場のどこを押しても（フラッグ・アイテム・空いているところ）ファイターを攻撃する
     if (fighterTarget) tiles.flag.addEventListener('click', e => {
@@ -503,7 +505,7 @@ function side(p, el, mine) {
         const k = areaKey(p.i, a);
         if (!T.has(k) || peeking) continue;
         tiles[a].classList.add('targetable');
-        tiles[a].addEventListener('click', e => { e.stopPropagation(); answer(T.get(k)); }, true);
+        if (!REVIEW_URL) tiles[a].addEventListener('click', e => { e.stopPropagation(); answer(T.get(k)); }, true);
     }
     // 置き場の位置は styles.css の grid-template-areas で決める（公式プレイマットの配置。相手側は180度回した点対称の形）
     for (const k in tiles) { tiles[k].style.gridArea = k; tiles[k].dataset.area = k; tiles[k].dataset.side = mine ? 'me' : 'opp'; el.append(tiles[k]); }
@@ -741,18 +743,39 @@ function showCardChoice(pr) {
 }
 function hidePrompt() { const bar = $('prompt-bar'); bar.classList.remove('active'); bar.dataset.id = ''; }
 function showList(title, cards, back) {
-    $('prompt-title').textContent = title;
-    $('prompt-card').innerHTML = '';
+    const promptEl = $('prompt');
+    const titleEl = $('prompt-title');
+    const cardElBox = $('prompt-card');
     const box = $('prompt-buttons');
+    if (!promptEl || !titleEl || !cardElBox || !box) return;
+    titleEl.textContent = title;
+    cardElBox.innerHTML = '';
+    const attrCounts = new Map();
+    for (const c of cards) {
+        for (const a of (c && c.attr) || []) attrCounts.set(a, (attrCounts.get(a) || 0) + 1);
+    }
+    if (attrCounts.size) {
+        const summary = document.createElement('div');
+        summary.className = 'list-attr-summary';
+        for (const [a, n] of [...attrCounts.entries()].sort((x, y) => y[1] - x[1])) {
+            const chip = document.createElement('span');
+            chip.className = 'list-attr-chip';
+            chip.textContent = `《${a}》${n}枚`;
+            summary.append(chip);
+        }
+        cardElBox.append(summary);
+    }
     box.innerHTML = '';
     const grid = document.createElement('div');
     grid.className = 'list-grid';
     for (const c of cards) grid.append(cardEl(c));
+    const closeList = () => { promptEl.classList.remove('active'); if (back) back(); };
     const close = document.createElement('button');
     close.textContent = back ? '戻る' : '閉じる';
-    close.onclick = () => { $('prompt').classList.remove('active'); if (back) back(); };
+    close.onclick = closeList;
+    promptEl.onclick = e => { if (e.target === promptEl) closeList(); };
     box.append(grid, close);
-    $('prompt').classList.add('active');
+    promptEl.classList.add('active');
 }
 
 // ===== 場の真ん中：魔法・必殺技を使っているとき、攻撃しているとき =====

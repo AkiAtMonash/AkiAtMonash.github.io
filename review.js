@@ -275,7 +275,14 @@
             return;
         }
         const pos = majorList.findIndex(s => s.k === rv.k);
-        const phaseLabel = rv.phaseLabel || rv.phase || '';
+        const turnNo = (currentState && currentState.turnNo) || rv.turn || null;
+        const rawPhaseLabel = rv.phaseLabel || rv.phase || '';
+        const phaseLabel = (turnNo && !/(^|\s)T\d+|\d+ターン/.test(rawPhaseLabel))
+            ? `T${turnNo} ${rawPhaseLabel}`.trim()
+            : rawPhaseLabel;
+        const turnOwner = (currentState && typeof currentState.turn === 'number' && typeof currentState.me === 'number')
+            ? (currentState.turn === currentState.me ? '自分ターン' : '相手ターン')
+            : '';
         const topTitle = rv.promptTitle
             ? rv.promptTitle
             : (indexData && indexData.decks && indexData.decks.length ? indexData.decks.join(' vs ') : '');
@@ -291,11 +298,7 @@
             <span class="rv-phase-chip">${esc(phaseLabel)}</span>
             <span class="rv-top-title" title="${esc(topTitle)}">${esc(topTitle)}</span>
             ${group.length >= 2 ? `<button type="button" class="rv-step-btn rv-compare-btn" id="rv-compare-open" aria-label="同じ場面の候補を横に並べる">⇔ 並べる ${group.length}</button>` : ''}
-            <div class="rv-step-nav">
-                <button type="button" class="rv-step-btn" id="rv-prev" aria-label="前の場面" ${pos <= 0 ? 'disabled' : ''}>←</button>
-                <span class="rv-step-count">${pos >= 0 ? `${pos + 1}/${majorList.length}` : '1/1'}</span>
-                <button type="button" class="rv-step-btn" id="rv-next" aria-label="次の場面" ${pos < 0 || pos >= majorList.length - 1 ? 'disabled' : ''}>→</button>
-            </div>
+            ${turnOwner ? `<span class="rv-turn-owner ${currentState.turn === currentState.me ? 'mine' : 'opp'}">${esc(turnOwner)}</span>` : ''}
         `;
 
         const verdictHtml = VERDICTS.map(v => `
@@ -335,6 +338,11 @@
                 <span class="rv-progress-text">判定 ${countDone()} / ${majorList.length}</span>
                 <button type="button" class="rv-submit-btn" id="rv-submit-all">これで強くして</button>
             </div>`}
+            <div class="rv-bottom-nav" id="rv-bottom-nav">
+                <button type="button" class="rv-nav-btn" id="rv-prev" aria-label="前の場面" ${pos <= 0 ? 'disabled' : ''}>← 前の場面</button>
+                <span class="rv-step-count">${pos >= 0 ? `${pos + 1} / ${majorList.length}` : '1 / 1'}</span>
+                <button type="button" class="rv-nav-btn" id="rv-next" aria-label="次の場面" ${pos < 0 || pos >= majorList.length - 1 ? 'disabled' : ''}>次の場面 →</button>
+            </div>
         `;
 
         const prevBtn = $id('rv-prev');
@@ -818,10 +826,11 @@
         openScene(majorList[nextIdx].k);
     }
 
-    // タッチスワイプで前後の場面へ移動（盤面上）
+    // タッチスワイプで前後の場面へ移動（盤面上。モーダル表示中は誤操作を防ぐため止める）
     let touchX = null;
     document.addEventListener('touchstart', e => {
-        if (EMBED || e.target.closest('#review-panel, .rv-modal-backdrop, #rv-compare-view')) return;
+        if (EMBED || e.target.closest('#review-panel, .rv-modal-backdrop, #rv-compare-view, #zoom, #prompt, #gauge-pop')) return;
+        if (document.querySelector('#zoom.active, #prompt.active, #gauge-pop.active')) return;
         touchX = e.touches[0].clientX;
     }, {passive: true});
     document.addEventListener('touchend', e => {

@@ -189,7 +189,7 @@ body.review-mode #my-hand .card {
 /* ===== モバイル（Pixel 9a 縦1画面完結: 320px〜959px） ===== */
 html.review-mode {
     /* 上限は 60px だと広い画面（タブレット・PCの細い窓）でカードが小さく余白だらけになるので 110px まで */
-    --cwb: clamp(30px, min(calc((100vw - 24px) / 6.3), calc((100dvh - 404px) / 8.8)), 110px);
+    --cwb: clamp(30px, min(calc((100vw - 24px) / 6.3), calc((100dvh - 448px) / 8.8)), 110px);
 }
 
 body.review-mode {
@@ -796,3 +796,95 @@ html.review-mode.rv-embed.rv-embed-who {
     --cwb: clamp(24px, min(calc((100vw - 30px) / 5.4), calc((100dvh - 62px) / 9.8)), 140px);
 }
 .rv-cmp-label:empty { display: none; }
+
+/* ===== ターン手番チップ・下部場面切替バー・ドロップ閲覧 ===== */
+.rv-turn-owner {
+    flex: none;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+.rv-turn-owner.mine {
+    background: var(--rv-blue-soft);
+    border: 1px solid var(--rv-blue);
+    color: var(--rv-ink);
+}
+.rv-turn-owner.opp {
+    background: var(--rv-gold-soft);
+    border: 1px solid var(--rv-gold);
+    color: var(--rv-ink);
+}
+
+.rv-bottom-nav {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--rv-border);
+}
+.rv-nav-btn {
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 800;
+    background: var(--rv-surface-2);
+    border: 1px solid var(--rv-border-strong);
+    color: var(--rv-ink);
+    white-space: nowrap;
+}
+.rv-nav-btn:active:not(:disabled) {
+    background: var(--rv-surface-3);
+}
+.rv-nav-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+.rv-bottom-nav .rv-step-count {
+    min-width: 48px;
+    font-size: 12px;
+}
+
+/* 振り返りモードのドロップ閲覧・モーダル重なり順 */
+body.review-mode .mat-tile.drop.has-cards {
+    cursor: pointer;
+}
+body.review-mode .mat-tile.drop.has-cards::after {
+    content: '一覧';
+    position: absolute;
+    bottom: 2px;
+    left: 3px;
+    padding: 0 4px;
+    border-radius: 4px;
+    font-size: 8px;
+    font-weight: 800;
+    line-height: 1.4;
+    background: rgba(20, 23, 34, 0.88);
+    border: 1px solid var(--rv-blue);
+    color: var(--rv-ink);
+    pointer-events: none;
+    z-index: 6;
+}
+body.review-mode #prompt {
+    z-index: 4100;
+}
+.list-attr-summary {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 6px;
+}
+.list-attr-chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    background: var(--rv-blue-soft);
+    border: 1px solid var(--rv-blue);
+    color: var(--rv-ink);
+    white-space: nowrap;
+}
