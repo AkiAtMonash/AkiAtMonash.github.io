@@ -1,0 +1,131 @@
+{
+ "reviewId": "2026-12-18T16-00-48_フォージング・ブラッド_vs_爆竜牙_aiWon-seat1",
+ "generatedAt": "2026-12-18T16:09:54.763Z",
+ "file": "2026-12-18T16-00-48_フォージング・ブラッド_vs_爆竜牙_aiWon.jsonl.gz",
+ "decks": [
+  "爆竜牙",
+  "フォージング・ブラッド"
+ ],
+ "seat": 1,
+ "seatLabel": "2P",
+ "actorLabel": "AI",
+ "counts": {
+  "major": 8,
+  "diff": 15,
+  "all": 94
+ },
+ "scenes": [
+  {
+   "k": 11,
+   "file": "state-011.json",
+   "turn": 2,
+   "phase": "charge",
+   "phaseLabel": "チャージ",
+   "promptTitle": null,
+   "want": "アーマナイト・ヘルハウンド",
+   "got": "紅蓮斬撃",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "選ぶカードの種類が違う（monster vs spell）",
+   "error": false
+  },
+  {
+   "k": 13,
+   "file": "state-013.json",
+   "turn": 2,
+   "phase": "main",
+   "phaseLabel": "メイン",
+   "promptTitle": null,
+   "want": "激槍 死狂い",
+   "got": "アーマナイト・グリフィン",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "選ぶカードの種類が違う（item vs monster）",
+   "error": false
+  },
+  {
+   "k": 17,
+   "file": "state-017.json",
+   "turn": 2,
+   "phase": "main",
+   "phaseLabel": "メイン",
+   "promptTitle": null,
+   "want": "アーマナイト・グリフィン",
+   "got": "アーマナイト・ヘルハウンド",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "候補の評価差が大きい（2296点差）",
+   "error": false
+  },
+  {
+   "k": 28,
+   "file": "state-028.json",
+   "turn": 2,
+   "phase": "attack",
+   "phaseLabel": "アタック",
+   "promptTitle": null,
+   "want": "ファイターを攻撃",
+   "got": "アーマナイト・グリフィン",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "ファイター攻撃か別の手かで判断が分かれた",
+   "error": false
+  },
+  {
+   "k": 48,
+   "file": "state-048.json",
+   "turn": 4,
+   "phase": "charge",
+   "phaseLabel": "チャージ",
+   "promptTitle": null,
+   "want": "アーマナイト・ブラックドレイク",
+   "got": "アーマナイト・ヘルハウンド",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "候補の評価差が大きい（999995999点差）",
+   "error": false
+  },
+  {
+   "k": 50,
+   "file": "state-050.json",
+   "turn": 4,
+   "phase": "main",
+   "phaseLabel": "メイン",
+   "promptTitle": null,
+   "want": "次へ（フェイズ終了）",
+   "got": "紅蓮斬撃",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "行動を続けるかフェイズを終えるかで判断が分かれた",
+   "error": false
+  },
+  {
+   "k": 63,
+   "file": "state-063.json",
+   "turn": 5,
+   "phase": "charge",
+   "phaseLabel": "チャージ",
+   "promptTitle": "対抗を使うかを決めよう！（相手のチャージ＆ドロー開始時）",
+   "want": "「対抗」",
+   "got": "「パス」",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "重要な判断（対抗を使うかを決めよう！（相手のチャージ＆ドロー開始時））で選択が分かれた",
+   "error": false
+  },
+  {
+   "k": 89,
+   "file": "state-089.json",
+   "turn": 6,
+   "phase": "main",
+   "phaseLabel": "メイン",
+   "promptTitle": null,
+   "want": "次へ（フェイズ終了）",
+   "got": "紅蓮斬撃",
+   "same": false,
+   "importance": "major",
+   "importanceReason": "行動を続けるかフェイズを終えるかで判断が分かれた",
+   "error": false
+  }
+ ]
+}
