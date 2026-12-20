@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Xiaomi Smart Band 10 改造・データ取得・非ゲームアプリ10選</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --text: #181a1f;
+      --muted: #5a6270;
+      --border: #e2e6ec;
+      --accent: #0f62fe;
+      --accent-soft: #edf4ff;
+      --green: #0e7c47;
+      --green-soft: #eaf7f0;
+      --amber: #9a5b00;
+      --amber-soft: #fff6e5;
+      --band-bg: #0c0e12;
+      --band-bezel: #272c36;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      background: linear-gradient(135deg, #101828 0%, #1d2939 100%);
+      color: #fff;
+      padding: 28px 18px 22px;
+    }
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 0 14px;
+    }
+    header .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(255,255,255,0.14);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    header h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      line-height: 1.35;
+    }
+    header p {
+      margin: 0;
+      font-size: 14px;
+      color: #d0d5dd;
+    }
+    .sticky-nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255,255,255,0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 10px 14px;
+      max-width: 760px;
+      margin: 0 auto;
+      scrollbar-width: none;
+    }
+    .nav-inner::-webkit-scrollbar { display: none; }
+    .nav-link {
+      flex: 0 0 auto;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 999px;
+    }
+    .nav-link:hover, .nav-link:active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: #b8d4ff;
+    }
+    main {
+      padding: 20px 0 56px;
+    }
+    section {
+      margin-bottom: 28px;
+    }
+    .section-title {
+      font-size: 19px;
+      margin: 0 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      flex: 0 0 auto;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+    }
+    .card p {
+      margin: 0 0 10px;
+      font-size: 14px;
+    }
+    .card p:last-child { margin-bottom: 0; }
+    .callout {
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      margin: 10px 0;
+    }
+    .callout.green { background: var(--green-soft); color: #0b5130; }
+    .callout.amber { background: var(--amber-soft); color: #6e4100; }
+    .callout.blue { background: var(--accent-soft); color: #0a3d99; }
+
+    /* Flow Diagram */
+    .flow-wrap {
+      overflow-x: auto;
+      padding: 4px 0;
+    }
+    .flow-svg {
+      width: 100%;
+      min-width: 310px;
+      height: auto;
+      display: block;
+    }
+
+    /* Table */
+    .table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      margin-top: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      min-width: 480px;
+    }
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: #f2f4f7;
+      font-weight: 700;
+      color: #344054;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      background: #f1f3f5;
+      padding: 2px 5px;
+      border-radius: 5px;
+    }
+
+    /* Video Card */
+    .video-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #111;
+      border-radius: 12px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .video-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      opacity: 0.85;
+    }
+    .video-box iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+    .play-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: rgba(0,0,0,0.32);
+      border: 0;
+      width: 100%;
+      cursor: pointer;
+      color: #fff;
+      padding: 12px;
+    }
+    .play-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #ff0033;
+      color: #fff;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    }
+    .play-caption {
+      font-size: 12px;
+      background: rgba(0,0,0,0.7);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .ext-link {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .ext-link:hover { text-decoration: underline; }
+
+    /* Band Mockup + App Card */
+    .app-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .app-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    }
+    .app-top {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+    }
+    .band-mock {
+      flex: 0 0 88px;
+      width: 88px;
+      height: 196px;
+      background: var(--band-bg);
+      border: 4px solid var(--band-bezel);
+      border-radius: 36px;
+      padding: 12px 7px;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-size: 10px;
+      line-height: 1.25;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08), 0 4px 10px rgba(0,0,0,0.18);
+      text-align: center;
+      user-select: none;
+    }
+    .band-time {
+      font-size: 9px;
+      color: #98a2b3;
+      letter-spacing: 0.5px;
+    }
+    .band-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      margin: 4px 0;
+    }
+    .band-pill {
+      background: #1f2937;
+      border-radius: 6px;
+      padding: 3px 4px;
+      font-size: 9px;
+      color: #e5e7eb;
+    }
+    .band-pill.blue { background: #1d4ed8; color: #fff; }
+    .band-pill.green { background: #15803d; color: #fff; }
+    .band-pill.orange { background: #c2410c; color: #fff; }
+    .band-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2px;
+    }
+    .band-key {
+      background: #2b3240;
+      border-radius: 4px;
+      padding: 3px 0;
+      font-size: 8.5px;
+    }
+    .band-key.op { background: #f97316; color: #fff; }
+    .band-foot {
+      width: 24px;
+      height: 3px;
+      background: #475467;
+      border-radius: 99px;
+      margin: 0 auto;
+    }
+    .app-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .app-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .app-rank {
+      font-size: 12px;
+      font-weight: 700;
+      background: #101828;
+      color: #fff;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .tag.free { background: var(--green-soft); color: var(--green); border-color: #bfe7d1; }
+    .tag.paid { background: var(--amber-soft); color: var(--amber); border-color: #f6d59c; }
+    .app-title {
+      margin: 0 0 6px;
+      font-size: 16px;
+      line-height: 1.3;
+    }
+    .app-desc {
+      margin: 0 0 8px;
+      font-size: 13.5px;
+      color: #344054;
+    }
+    .app-use {
+      font-size: 12.5px;
+      color: var(--muted);
+      background: #f8f9fb;
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+    }
+    .app-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .btn-watch {
+      border: 0;
+      background: var(--accent);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .btn-watch:hover { opacity: 0.92; }
+    .btn-sub {
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid #c7ddff;
+      background: var(--accent-soft);
+    }
+    .inline-player {
+      display: none;
+      margin-top: 12px;
+    }
+    .inline-player.open {
+      display: block;
+    }
+
+    .filter-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .filter-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: #101828;
+      color: #fff;
+      border-color: #101828;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 18px 0 32px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    footer ul {
+      padding-left: 18px;
+      margin: 8px 0 0;
+    }
+    footer li { margin-bottom: 4px; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <span class="badge">Xiaomi Smart Band 10（Vela OS）調査メモ</span>
+      <h1>ヘルスケア取得・マップ連携・非ゲームアプリ10選</h1>
+      <p>Cloudflare への保存可否、Google マップのナビ実機動画、実用系ミニアプリの使用感をスマホ向けにまとめました。</p>
+    </div>
+  </header>
+
+  <nav class="sticky-nav" aria-label="目次">
+    <div class="nav-inner">
+      <a class="nav-link" href="#health">1. Cloudflare保存と粒度</a>
+      <a class="nav-link" href="#maps">2. マップ連携の使用感</a>
+      <a class="nav-link" href="#apps">3. 非ゲームアプリ10選</a>
+      <a class="nav-link" href="#sources">根拠リンク</a>
+    </div>
+  </nav>
+
+  <main class="container">
+    <!-- SECTION 1 -->
+    <section id="health">
+      <h2 class="section-title"><span class="section-num">1</span>ヘルスケアデータの Cloudflare 保存と粒度</h2>
+
+      <div class="card">
+        <h3>結論：Cloudflare（D1）へ保存できる</h3>
+        <div class="callout green">
+          Android 端末を使っているため、オープンソース管理アプリ <strong>Gadgetbridge</strong> で Smart Band 10 の生データを端末内の SQLite に自動保存し、FolderSync や MacroDroid 経由で Cloudflare Worker へ送る構成が組めます。
+        </div>
+        <p>まずは Fitbit との数日間の比較だけなら、Xiaomi のアカウント管理ページ（<code>account.xiaomi.com</code>）から Mi Fitness の履歴を CSV で一括書き出しするのが一番手軽です。</p>
+        <div class="flow-wrap">
+          <svg class="flow-svg" viewBox="0 0 680 185" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="データ取得ルートの図">
+            <rect x="6" y="10" width="135" height="58" rx="10" fill="#edf4ff" stroke="#8cb8ff"/>
+            <text x="73" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#0a3d99">Smart Band 10</text>
+            <text x="73" y="53" text-anchor="middle" font-size="11" fill="#344054">心拍・歩数・睡眠</text>
+
+            <path d="M141 39 L174 39" stroke="#667085" stroke-width="2" marker-end="url(#arr)"/>
+            <rect x="176" y="10" width="150" height="58" rx="10" fill="#eaf7f0" stroke="#75c99f"/>
+            <text x="251" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#0b5130">Gadgetbridge</text>
+            <text x="251" y="53" text-anchor="middle" font-size="11" fill="#344054">SQLite 自動書き出し</text>
+
+            <path d="M326 39 L359 39" stroke="#667085" stroke-width="2" marker-end="url(#arr)"/>
+            <rect x="361" y="10" width="142" height="58" rx="10" fill="#fff6e5" stroke="#f0b44c"/>
+            <text x="432" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#6e4100">同期・変換</text>
+            <text x="432" y="53" text-anchor="middle" font-size="11" fill="#344054">FolderSync / PC等</text>
+
+            <path d="M503 39 L536 39" stroke="#667085" stroke-width="2" marker-end="url(#arr)"/>
+            <rect x="538" y="10" width="135" height="58" rx="10" fill="#101828"/>
+            <text x="605" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">Cloudflare D1</text>
+            <text x="605" y="53" text-anchor="middle" font-size="11" fill="#d0d5dd">Worker 経由で保存</text>
+
+            <!-- Route B -->
+            <rect x="6" y="106" width="135" height="58" rx="10" fill="#f2f4f7" stroke="#d0d5dd"/>
+            <text x="73" y="130" text-anchor="middle" font-size="13" font-weight="700" fill="#344054">お試し比較ルート</text>
+            <text x="73" y="149" text-anchor="middle" font-size="11" fill="#475467">Mi Fitness のまま</text>
+
+            <path d="M141 135 L174 135" stroke="#98a2b3" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+            <rect x="176" y="106" width="210" height="58" rx="10" fill="#f8f9fb" stroke="#d0d5dd"/>
+            <text x="281" y="130" text-anchor="middle" font-size="13" font-weight="700" fill="#344054">account.xiaomi.com</text>
+            <text x="281" y="149" text-anchor="middle" font-size="11" fill="#475467">プライバシーから生 CSV 一括取得</text>
+
+            <path d="M386 135 L419 135" stroke="#98a2b3" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+            <rect x="421" y="106" width="252" height="58" rx="10" fill="#f8f9fb" stroke="#d0d5dd"/>
+            <text x="547" y="130" text-anchor="middle" font-size="13" font-weight="700" fill="#344054">Fitbit の D1 データと照合</text>
+            <text x="547" y="149" text-anchor="middle" font-size="11" fill="#475467">心拍・歩数・睡眠のズレをまず確認</text>
+
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#667085"/>
+              </marker>
+            </defs>
+          </svg>
+        </div>
+        <div class="callout amber">
+          <strong>注意点：</strong>Gadgetbridge の初回ペアリングには、一度 Mi Fitness の開発者ログから認証鍵（<code>beaconKey</code>）を取り出す手順が要ります。また、Mi Fitness 公式の Health Connect 自動同期はバックグラウンドで止まりやすい報告があるため、自動収集なら Gadgetbridge の方が安定します。
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>取得できるデータの粒度と主な変数</h3>
+        <p>Gadgetbridge の SQLite データベースおよび Xiaomi 公式エクスポートで取得できる主な項目です（実機ファームウェア設定により間隔が変わります）。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>項目</th>
+                <th>粒度・間隔</th>
+                <th>主な変数（例）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>心拍数</strong></td>
+                <td>1分 / 5分 / 10分 / 30分間隔・連続計測の設定可</td>
+                <td><code>TIMESTAMP</code>（秒）、<code>HEART_RATE</code>（bpm）</td>
+              </tr>
+              <tr>
+                <td><strong>歩数・活動</strong></td>
+                <td>1分などの短い区切りで記録</td>
+                <td><code>STEPS</code>、<code>RAW_INTENSITY</code>、<code>RAW_KIND</code></td>
+              </tr>
+              <tr>
+                <td><strong>睡眠</strong></td>
+                <td>睡眠セッション＋ステージ区間</td>
+                <td>浅い睡眠・深い睡眠・REM・覚醒の開始/終了・呼吸指標</td>
+              </tr>
+              <tr>
+                <td><strong>血中酸素 (SpO2)</strong></td>
+                <td>終日計測の間隔、または手動計測ごと</td>
+                <td><code>TIMESTAMP</code>、<code>SPO2</code>（%）</td>
+              </tr>
+              <tr>
+                <td><strong>ストレス</strong></td>
+                <td>定期計測、または手動計測ごと</td>
+                <td><code>TIMESTAMP</code>、<code>STRESS</code>（スコア）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2 -->
+    <section id="maps">
+      <h2 class="section-title"><span class="section-num">2</span>Google マップのナビ連携（実機の使用感）</h2>
+
+      <div class="card">
+        <div class="app-top">
+          <div class="band-mock" aria-label="ナビ画面イメージ">
+            <div class="band-time">10:42</div>
+            <div class="band-body">
+              <div style="font-size:26px;font-weight:800;color:#4ade80;line-height:1;">↱</div>
+              <div style="font-size:15px;font-weight:800;">120m</div>
+              <div class="band-pill blue">次の交差点を右折</div>
+              <div style="font-size:8.5px;color:#98a2b3;">国分寺通り方面</div>
+            </div>
+            <div class="band-foot"></div>
+          </div>
+          <div class="app-meta">
+            <h3>文字通知ではなく「矢印＋距離＋バイブ」で見やすく表示</h3>
+            <p>Android の <strong>Notify for Xiaomi</strong>（Notify Maps）や <strong>G Navigation</strong> を使うと、スマホの Google マップの案内をリアルタイムで読み取り、バンド画面に大きな矢印・残距離・振動で表示できます。</p>
+            <p>下の動画2本で、実際のバンド画面での表示スピードや見え方を確認できます。</p>
+          </div>
+        </div>
+
+        <div class="video-box" id="map-vid-1">
+          <img src="https://i.ytimg.com/vi/k2jUkkLUpsY/hqdefault.jpg" alt="G Navigation 実機レビュー動画サムネイル" loading="lazy" />
+          <button class="play-overlay" onclick="loadVideo('map-vid-1', 'k2jUkkLUpsY', 0)">
+            <span class="play-btn">▶ 実機レビュー動画を再生（7:19）</span>
+            <span class="play-caption">G Navigation を Mi Band で動かすレビュー（約6万回再生）</span>
+          </button>
+        </div>
+        <a class="ext-link" href="https://www.youtube.com/watch?v=k2jUkkLUpsY" target="_blank" rel="noopener">YouTube アプリで開く ↗</a>
+
+        <div class="video-box" id="map-vid-2" style="margin-top:16px;">
+          <img src="https://i.ytimg.com/vi/s7AXUpIYHFk/hqdefault.jpg" alt="Google Maps ナビ実機動画サムネイル" loading="lazy" />
+          <button class="play-overlay" onclick="loadVideo('map-vid-2', 's7AXUpIYHFk', 210)">
+            <span class="play-btn">▶ 実機動作パートから再生（3:30〜）</span>
+            <span class="play-caption">Android × Mi Band の Google Maps ナビ実機動作</span>
+          </button>
+        </div>
+        <a class="ext-link" href="https://www.youtube.com/watch?v=s7AXUpIYHFk&t=210s" target="_blank" rel="noopener">YouTube アプリで開く（3:30〜） ↗</a>
+      </div>
+    </section>
+
+    <!-- SECTION 3 -->
+    <section id="apps">
+      <h2 class="section-title"><span class="section-num">3</span>ゲーム以外の既存カスタムアプリ 10選</h2>
+      <p style="font-size:13.5px;color:var(--muted);margin:0 0 12px;">
+        すべて Xiaomi Smart Band 10（`.rpk` / Vela OS）向けに実在する非ゲームアプリです。左に縦長画面の使用イメージ、ボタンで実機レビュー動画の該当秒数をすぐ再生できます。
+      </p>
+
+      <div class="filter-bar" role="group" aria-label="カテゴリ絞り込み">
+        <button class="filter-btn active" onclick="filterApps('all', this)">すべて (10)</button>
+        <button class="filter-btn" onclick="filterApps('calc', this)">計算・変換 (3)</button>
+        <button class="filter-btn" onclick="filterApps('note', this)">メモ・閲覧 (2)</button>
+        <button class="filter-btn" onclick="filterApps('tool', this)">ツール・管理 (3)</button>
+        <button class="filter-btn" onclick="filterApps('control', this)">連携・演出 (2)</button>
+      </div>
+
+      <div class="app-grid" id="app-list">
+
+        <!-- 1 -->
+        <article class="app-card" data-cat="calc">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">CALC</div>
+              <div class="band-body">
+                <div style="text-align:right;font-size:13px;font-weight:700;padding:2px 4px;background:#111827;border-radius:5px;">sin(45)</div>
+                <div class="band-grid">
+                  <div class="band-key">7</div><div class="band-key">8</div><div class="band-key op">÷</div>
+                  <div class="band-key">4</div><div class="band-key">5</div><div class="band-key op">×</div>
+                  <div class="band-key">1</div><div class="band-key">2</div><div class="band-key op">+</div>
+                  <div class="band-key">0</div><div class="band-key">.</div><div class="band-key op">=</div>
+                </div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#01</span>
+                <span class="tag free">無料</span>
+                <span class="tag">計算・変換</span>
+              </div>
+              <h3 class="app-title">Advanced Calculator</h3>
+              <p class="app-desc">四則演算だけでなく、関数計算まで扱える高機能な電卓ミニアプリです。</p>
+              <div class="app-use"><strong>使用感：</strong>スマホを出さずに手元で割り勘やちょっとした計算をサッと済ませられます。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p1','obLAbPgw0FM',25)">▶ 実機動画で見る（0:25〜）</button>
+                <a class="btn-sub" href="https://www.youtube.com/watch?v=obLAbPgw0FM&t=25s" target="_blank" rel="noopener">YouTube ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p1"></div>
+        </article>
+
+        <!-- 2 -->
+        <article class="app-card" data-cat="calc">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">UNIT</div>
+              <div class="band-body">
+                <div class="band-pill blue">長さ / 重さ</div>
+                <div style="font-size:12px;font-weight:700;">10 km</div>
+                <div style="font-size:10px;color:#98a2b3;">⇅</div>
+                <div style="font-size:12px;font-weight:700;color:#4ade80;">6.21 mi</div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#02</span>
+                <span class="tag free">無料</span>
+                <span class="tag">計算・変換</span>
+              </div>
+              <h3 class="app-title">Unit Converter</h3>
+              <p class="app-desc">長さ・重さ・温度などの単位を手元で変換できるユーティリティです。</p>
+              <div class="app-use"><strong>使用感：</strong>項目を選んで数字を入れるだけで即座に変換結果が出るシンプルな操作感です。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p2','obLAbPgw0FM',45)">▶ 実機動画で見る（0:45〜）</button>
+                <a class="btn-sub" href="https://www.youtube.com/watch?v=obLAbPgw0FM&t=45s" target="_blank" rel="noopener">YouTube ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p2"></div>
+        </article>
+
+        <!-- 3 -->
+        <article class="app-card" data-cat="tool">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">HyperBox</div>
+              <div class="band-body">
+                <div class="band-pill blue">ツール一覧</div>
+                <div class="band-pill">ライト</div>
+                <div class="band-pill">カウンター</div>
+                <div class="band-pill">タイマー</div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#03</span>
+                <span class="tag free">無料</span>
+                <span class="tag">ツール・管理</span>
+              </div>
+              <h3 class="app-title">Hyper Box</h3>
+              <p class="app-desc">日常で使う細かな便利機能を1つのアプリにまとめた多機能ツールボックスです。</p>
+              <div class="app-use"><strong>使用感：</strong>単体アプリを何個も入れずに、メニューから必要な道具をすぐ呼び出せます。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p3','obLAbPgw0FM',78)">▶ 実機動画で見る（1:18〜）</button>
+                <a class="btn-sub" href="https://www.youtube.com/watch?v=obLAbPgw0FM&t=78s" target="_blank" rel="noopener">YouTube ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p3"></div>
+        </article>
+
+        <!-- 4 -->
+        <article class="app-card" data-cat="note">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">MEMO</div>
+              <div class="band-body" style="text-align:left;padding:0 2px;">
+                <div style="font-size:10px;font-weight:700;color:#60a5fa;">買い物メモ</div>
+                <div style="font-size:9px;color:#e5e7eb;">・牛乳<br>・卵<br>・食パン</div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#04</span>
+                <span class="tag free">無料</span>
+                <span class="tag">メモ・閲覧</span>
+              </div>
+              <h3 class="app-title">Notepad</h3>
+              <p class="app-desc">短いメモやチェックリストをバンド画面でさっと読み返せる軽量メモ帳です。</p>
+              <div class="app-use"><strong>使用感：</strong>買い物リストや暗記メモを手元でちらっと見る用途に向いています。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p4','obLAbPgw0FM',114)">▶ 実機動画で見る（1:54〜）</button>
+                <a class="btn-sub" href="https://www.youtube.com/watch?v=obLAbPgw0FM&t=114s" target="_blank" rel="noopener">YouTube ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p4"></div>
+        </article>
+
+        <!-- 5 -->
+        <article class="app-card" data-cat="tool">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">02Tool</div>
+              <div class="band-body">
+                <div class="band-pill orange">PRO TOOLS</div>
+                <div class="band-pill">システム情報</div>
+                <div class="band-pill">画面テスト</div>
+                <div class="band-pill">各種設定</div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#05</span>
+                <span class="tag paid">有料（BandBBS）</span>
+                <span class="tag">ツール・管理</span>
+              </div>
+              <h3 class="app-title">02ToolBOX</h3>
+              <p class="app-desc">BandBBS で配布されている有料版の総合ユーティリティ集です。</p>
+              <div class="app-use"><strong>使用感：</strong>無料版より収録ツールが多く、UI も Band 10 の縦長画面に合わせて作り込まれています。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p5','obLAbPgw0FM',267)">▶ 実機動画で見る（4:27〜）</button>
+                <a class="btn-sub" href="https://www.youtube.com/watch?v=obLAbPgw0FM&t=267s" target="_blank" rel="noopener">YouTube ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p5"></div>
+        </article>
+
+        <!-- 6 -->
+        <article class="app-card" data-cat="control">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">REMOTE</div>
+              <div class="band-body">
+                <div class="band-pill blue">スマホ操作</div>
+                <div style="display:flex;justify-content:center;gap:4px;margin:4px 0;">
+                  <span class="band-pill">◀</span>
+                  <span class="band-pill green">●</span>
+                  <span class="band-pill">▶</span>
+                </div>
+                <div class="band-pill">音量 / スクロール</div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#06</span>
+                <span class="tag paid">7日無料 / ¥9.90元</span>
+                <span class="tag">連携・演出</span>
+              </div>
+              <h3 class="app-title">Remote Control（by TechBao）</h3>
+              <p class="app-desc">バンドのタッチ操作でスマートフォン側を遠隔操作できるリモコンアプリです。</p>
+              <div class="app-use"><strong>使用感：</strong>スマホを置いたままショート動画の送りやメディア操作などを手元から行えます。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p6','c5zznS34x7w',189)">▶ 実機動画で見る（3:09〜）</button>
+                <a class="btn-sub" href="https://www.youtube.com/watch?v=c5zznS34x7w&t=189s" target="_blank" rel="noopener">YouTube ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p6"></div>
+        </article>
+
+        <!-- 7 -->
+        <article class="app-card" data-cat="control">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">BOOT</div>
+              <div class="band-body">
+                <div style="font-size:11px;font-weight:800;letter-spacing:1px;color:#38bdf8;">HyperOS</div>
+                <div style="font-size:9px;color:#98a2b3;">Animation<br>Preview</div>
+                <div class="band-pill">切替タップ</div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#07</span>
+                <span class="tag free">無料</span>
+                <span class="tag">連携・演出</span>
+              </div>
+              <h3 class="app-title">Boot Animation Simulator（by TechBao）</h3>
+              <p class="app-desc">さまざまな端末や OS の起動画面アニメーションをバンド上で再生できるアプリです。</p>
+              <div class="app-use"><strong>使用感：</strong>実機の有機 EL 画面で滑らかなアニメーション表示のテストやネタとして楽しめます。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p7','c5zznS34x7w',218)">▶ 実機動画で見る（3:38〜）</button>
+                <a class="btn-sub" href="https://www.youtube.com/watch?v=c5zznS34x7w&t=218s" target="_blank" rel="noopener">YouTube ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p7"></div>
+        </article>
+
+        <!-- 8 -->
+        <article class="app-card" data-cat="note">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">NOTE 2.0</div>
+              <div class="band-body" style="text-align:left;padding:0 2px;">
+                <div class="band-pill blue" style="text-align:center;">Page 1/4</div>
+                <div style="font-size:8.5px;color:#e5e7eb;line-height:1.35;">縦スクロールで長めのメモや文章を閲覧可能</div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#08</span>
+                <span class="tag free">無料</span>
+                <span class="tag">メモ・閲覧</span>
+              </div>
+              <h3 class="app-title">Notebook 2.0.0（by 4zyz4）</h3>
+              <p class="app-desc">より整理された画面でメモやテキストを閲覧できるノートアプリです。</p>
+              <div class="app-use"><strong>使用感：</strong>シンプルな Notepad より管理しやすく、複数のメモを切り替えて読むのに便利です。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p8','c5zznS34x7w',234)">▶ 実機動画で見る（3:54〜）</button>
+                <a class="btn-sub" href="https://www.youtube.com/watch?v=c5zznS34x7w&t=234s" target="_blank" rel="noopener">YouTube ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p8"></div>
+        </article>
+
+        <!-- 9 -->
+        <article class="app-card" data-cat="calc">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">MaxTab</div>
+              <div class="band-body">
+                <div style="display:flex;gap:2px;">
+                  <div class="band-pill blue" style="flex:1;">標準</div>
+                  <div class="band-pill" style="flex:1;">関数</div>
+                </div>
+                <div style="text-align:right;font-size:13px;font-weight:700;padding:3px;">1,280</div>
+                <div class="band-grid">
+                  <div class="band-key">C</div><div class="band-key">%</div><div class="band-key op">÷</div>
+                  <div class="band-key">7</div><div class="band-key">8</div><div class="band-key op">×</div>
+                  <div class="band-key">4</div><div class="band-key">5</div><div class="band-key op">-</div>
+                </div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#09</span>
+                <span class="tag free">無料</span>
+                <span class="tag">計算・変換</span>
+              </div>
+              <h3 class="app-title">MaxTab Calculator（by George_Huang）</h3>
+              <p class="app-desc">タブ切り替えで狭い画面でも押しやすく工夫された Band 向け電卓です。</p>
+              <div class="app-use"><strong>使用感：</strong>ボタン配置が縦長画面に最適化されており、誤タップしにくい設計です。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p9','c5zznS34x7w',260)">▶ 実機動画で見る（4:20〜）</button>
+                <a class="btn-sub" href="https://www.youtube.com/watch?v=c5zznS34x7w&t=260s" target="_blank" rel="noopener">YouTube ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p9"></div>
+        </article>
+
+        <!-- 10 -->
+        <article class="app-card" data-cat="tool">
+          <div class="app-top">
+            <div class="band-mock">
+              <div class="band-time">MB10-TB</div>
+              <div class="band-body">
+                <div class="band-pill green">Apps (12)</div>
+                <div class="band-pill">非表示にする</div>
+                <div class="band-pill orange">削除する</div>
+                <div class="band-pill">再起動</div>
+              </div>
+              <div class="band-foot"></div>
+            </div>
+            <div class="app-meta">
+              <div class="app-head">
+                <span class="app-rank">#10</span>
+                <span class="tag free">無料・GitHub</span>
+                <span class="tag">ツール・管理</span>
+              </div>
+              <h3 class="app-title">MB10-Toolbox（by Sucharek233）</h3>
+              <p class="app-desc">Smart Band 10 に入れた外部 `.rpk` アプリの一覧表示・非表示・削除を本体から行える定番の管理アプリです。</p>
+              <div class="app-use"><strong>使用感：</strong>外部アプリをいろいろ試すなら最初に入れておくと、不要なアプリの整理や管理が圧倒的に楽になります。</div>
+              <div class="app-actions">
+                <button class="btn-watch" onclick="togglePlayer('p10','TCJuQgy0E74',277)">▶ 実機動画で見る（4:37〜）</button>
+                <a class="btn-sub" href="https://github.com/Sucharek233/MB10-Toolbox" target="_blank" rel="noopener">GitHub ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="inline-player" id="p10"></div>
+        </article>
+
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <h3>番外：ほかに注目されているもの</h3>
+        <p><strong>Notify Buttons</strong>（Notify for Xiaomi の機能）を使うと、バンド上のボタンからスマホの自動化（MacroDroid 等）を呼ぶこともできます。また、AI コーディングで Mi Band 10 用の簡易 YouTube クライアントを自作した事例（<a href="https://www.youtube.com/watch?v=fOYkzgM4xVM" target="_blank" rel="noopener">動画を見る ↗</a>）も公開されています。</p>
+      </div>
+    </section>
+
+    <footer id="sources">
+      <strong>主な参照・根拠リンク</strong>
+      <ul>
+        <li>Gadgetbridge（Xiaomi 対応機種）: <a href="https://gadgetbridge.org/gadgets/wearables/xiaomi/" target="_blank" rel="noopener">https://gadgetbridge.org/gadgets/wearables/xiaomi/</a></li>
+        <li>Notify Maps 公式: <a href="https://mibandnotify.com/xiaomi-mi-band/notify-maps.php" target="_blank" rel="noopener">https://mibandnotify.com/xiaomi-mi-band/notify-maps.php</a></li>
+        <li>MB10-Toolbox（GitHub）: <a href="https://github.com/Sucharek233/MB10-Toolbox" target="_blank" rel="noopener">https://github.com/Sucharek233/MB10-Toolbox</a></li>
+        <li>Mi Band 10 アプリ導入ガイド動画: <a href="https://www.youtube.com/watch?v=TCJuQgy0E74" target="_blank" rel="noopener">https://www.youtube.com/watch?v=TCJuQgy0E74</a></li>
+        <li>Mi Band 10 アプリ紹介動画 1: <a href="https://www.youtube.com/watch?v=obLAbPgw0FM" target="_blank" rel="noopener">https://www.youtube.com/watch?v=obLAbPgw0FM</a></li>
+        <li>Mi Band 10 アプリ紹介動画 2: <a href="https://www.youtube.com/watch?v=c5zznS34x7w" target="_blank" rel="noopener">https://www.youtube.com/watch?v=c5zznS34x7w</a></li>
+      </ul>
+    </footer>
+  </main>
+
+  <script>
+    function loadVideo(containerId, videoId, startSec) {
+      var box = document.getElementById(containerId);
+      if (!box) return;
+      var startParam = startSec ? '&start=' + startSec : '';
+      box.innerHTML =
+        '<iframe src="https://www.youtube-nocookie.com/embed/' + videoId +
+        '?autoplay=1&rel=0' + startParam +
+        '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>';
+    }
+
+    function togglePlayer(panelId, videoId, startSec) {
+      var el = document.getElementById(panelId);
+      if (!el) return;
+      if (el.classList.contains('open')) {
+        el.classList.remove('open');
+        el.innerHTML = '';
+        return;
+      }
+      el.classList.add('open');
+      el.innerHTML =
+        '<div class="video-box">' +
+          '<iframe src="https://www.youtube-nocookie.com/embed/' + videoId +
+          '?autoplay=1&rel=0&start=' + startSec +
+          '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>' +
+        '</div>';
+    }
+
+    function filterApps(cat, btn) {
+      var buttons = document.querySelectorAll('.filter-btn');
+      buttons.forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      var cards = document.querySelectorAll('#app-list .app-card');
+      cards.forEach(function (card) {
+        if (cat === 'all' || card.getAttribute('data-cat') === cat) {
+          card.style.display = '';
+        } else {
+          card.style.display = 'none';
+        }
+      });
+    }
+  </script>
+</body>
+</html>
