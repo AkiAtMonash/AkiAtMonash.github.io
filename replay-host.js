@@ -32,7 +32,8 @@
   function ready(m) {
     var g = game;
     if (g.G.over !== null) return true;
-    if (m.a.t === 'answer') return !!(g.pending[m.pi] && g.pending[m.pi].id === m.a.id);
+    // 記録したときと再生したときで質問の番号が違うことがある（続けて遊ぶと番号が進む）。選べる答えで待つ
+    if (m.a.t === 'answer') return !!(g.pending[m.pi] && g.pending[m.pi].labels[m.a.i] !== undefined);
     if (m.a.t === 'undo') return g.canUndo(m.pi);
     if (m.a.t === 'next' || m.a.t === 'fighter' || m.a.t === 'card') return !g.busy;
     return !g.busy || g.pending[0] || g.pending[1];
@@ -40,6 +41,12 @@
   async function settle(m) {
     for (var z = 0; z < 20000; z++) { if (ready(m)) return true; await (game.busy && CAST_DELAY ? new Promise(function (r) { setTimeout(r, 20); }) : tick()); }
     return false;
+  }
+
+  // 答えは、いま出ている質問の番号に合わせて打つ（記録時の番号は前の試合から続いていることがある）
+  function liveMove(m) {
+    if (m.a.t === 'answer' && game.pending[m.pi]) return {pi: m.pi, a: Object.assign({}, m.a, {id: game.pending[m.pi].id})};
+    return m;
   }
 
   function describe(m) {
@@ -82,7 +89,8 @@
       if (m === moves[k]) break;
       if (!m.ok) continue;
       await settle(m);
-      game.act(m.pi, m.a);
+      var lm = liveMove(m);
+      game.act(lm.pi, lm.a);
     }
     if (moves[k]) await settle(moves[k]);
     game.setCastDelay(CAST_DELAY);
@@ -102,8 +110,8 @@
   async function forward() {
     if (busy || at >= moves.length || game.G.over !== null) return;
     busy = true; show();
-    var m = moves[at];
-    game.act(m.pi, m.a);
+    var m = moves[at], lm = liveMove(m);
+    game.act(lm.pi, lm.a);
     at++;
     if (moves[at]) await settle(moves[at]);
     busy = false; show();
@@ -138,7 +146,7 @@
         if (game.G.phase !== 'deck') started = true;
       }
       if (started) moves.push(m);
-      else game.act(m.pi, m.a);
+      else { var l0 = liveMove(m); game.act(l0.pi, l0.a); }
     }
     $('title').textContent = names[0] + '（' + data.decks[0] + '）対 ' + names[1] + '（' + data.decks[1] + '）';
     busy = true; show();

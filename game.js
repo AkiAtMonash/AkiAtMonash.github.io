@@ -36,8 +36,14 @@ socket.io.on('reconnect', () => location.reload());
 // ボット対戦を選んだときは、そのあと「コーチングで見る（相手の手札も見える）」かどうかも聞く。
 // ?mode=bot / ?mode=self で来た画面は、選び終わったものとして閉じる。再読み込みするとまた選べる。
 // 左右に並べた片側の画面（?seat=0/1）も、選び終わったものとして扱う（読み直すたびに質問が出ないように）
+const selectedDeck = new URLSearchParams(location.search).get('deck');
+const matchParams = new URLSearchParams();
+if (selectedDeck !== null) matchParams.set('deck', selectedDeck);
+if (new URLSearchParams(location.search).get('test') === '1') matchParams.set('test', '1');
+const deckQuery = matchParams.size ? '?' + matchParams : '';
 const MODE_QUERY = new URLSearchParams(location.search).get('mode');
 let modePicked = REVIEW_URL || MODE_QUERY || (IN_PANE ? 'self' : '');
+let autoFor = null, restarted = false;
 let modeStep = modePicked ? 2 : 0;   // 0: 遊び方 1: ボット戦の見え方 2: 決まった
 if (MODE_QUERY) {
     // mode だけ消す（coach=1 は残す。画面の作りがコーチング用に変わるため）
@@ -60,21 +66,32 @@ async function pickMode(m) {
                 $('mode-note').textContent = `自分で両方打つサーバーを用意できませんでした：${e.message || e}`;
                 return;
             }
-            location.href = sameHost(S.ports.self) + 'self.html';
+            location.href = sameHost(S.ports.self) + 'self.html' + deckQuery;
             return;
         }
-        location.href = '/self.html';
+        location.href = '/self.html' + deckQuery;
         return;
     }
     if (S.mode === m) {
         if (modeStep === 0 && S.mode === 'bot' && !S.coach) { modeStep = 1; render(); return; }  // 次にコーチングかを聞く
         modePicked = m; render(); return;
     }
-    location.href = sameHost(S.ports[m]) + '?mode=' + m;
+    location.href = sameHost(S.ports[m]) + '?mode=' + m + deckQuery.replace('?', '&');
 }
 function renderModeChoice() {
     const box = $('mode-choice');
     if (!box) return;
+    // 決着したままの試合に、使うデッキを決めて戻ってきたら、結果画面を挟まず次の試合を始める
+    if (useDeck !== null && S && S.over !== null && (S.me === 0 || S.me === 1) && !restarted) {
+        restarted = true;
+        act({t: 'new'});
+    }
+    // 使うデッキを決めて来たときは、遊び方が決まったところでそのデッキを使う
+    if (useDeck !== null && modePicked && S && S.prompt && S.prompt.title === '使うデッキを選ぶ' && S.prompt.id !== autoFor) {
+        autoFor = S.prompt.id;
+        $('prompt-bar').dataset.id = '';
+        showPrompt(S.prompt);
+    }
     // 席が決まっている人（1P）だけに、試合が始まる前の盤面で聞く
     const show = !!S && S.me === 0 && S.phase === 'deck' && S.over === null && !modePicked && modeStep < 2;
     box.classList.toggle('active', show);
@@ -88,7 +105,7 @@ function renderModeChoice() {
     };
     if (S.mode === 'bot' && modeStep === 1) {
         note.textContent = 'コーチングは、相手の手札を見ながら打てる。見ながら打った試合は真似の学習には使わない。';
-        add('コーチングで見る', () => { location.href = location.pathname + '?mode=bot&coach=1'; });
+        add('コーチングで見る', () => { location.href = location.pathname + '?mode=bot&coach=1' + deckQuery.replace('?', '&'); });
         add('ふつうに対戦', () => { modePicked = 'bot'; render(); }, 'primary');
         add('戻る', () => { modeStep = 0; render(); });
         return;
@@ -525,7 +542,13 @@ function hand(el, p, mine) {
     const row = document.createElement('div');
     row.className = 'hand-row';
     if (shown) for (const c of shown) row.append(cardEl(c, {onTap: mine ? (c => act({t: 'card', uid: c.uid})) : null}));
-    else for (let k = 0; k < p.handCount; k++) row.append(backEl());
+    else {
+        // 見えない手札は、裏向きのカード1枚と枚数で出す（カード×数）
+        const n = document.createElement('span');
+        n.className = 'hand-count';
+        n.textContent = `×${p.handCount}`;
+        row.append(backEl(), n);
+    }
     // 自分の手札は扇形に開く。--k は真ん中から何枚目か（左が負）、--n は枚数
     const n = row.children.length;
     row.style.setProperty('--n', n);
@@ -542,10 +565,120 @@ function strengthDays(iso) {
     return n <= 0 ? '今日' : n === 1 ? '昨日' : `${n}日前`;
 }
 // デッキ選択の質問で、そのデッキを最後に強化した日を返す（それ以外の質問では空）
+const SHOW_STRENGTH = false;   // 学習がうまく進むまで「AI強化・〇日前」は出さない（2026-12-27 本人の指示）。true で元に戻る
 function deckStrengthOf(pr, label) {
+    if (!SHOW_STRENGTH) return '';
     if (!/デッキを選ぶ/.test(pr.title || '') || !S || !S.deckStrength) return '';
     for (const name in S.deckStrength) if (label.startsWith(`${name}（`)) return strengthDays(S.deckStrength[name]);
     return '';
+}
+
+// ===== デッキ選び =====
+// 自分のデッキと用意されたデッキを、表紙の絵で並べる。自分のデッキは、ここからデッキ構築画面に移って直せる
+let useDeck = selectedDeck;   // デッキ構築画面の「対戦へ」で決めてきたデッキ。最初のデッキ選びで1回だけ使う
+let lastDeck = null;          // 前の試合で使った自分のデッキ。続けて遊ぶとき印を付ける
+function openDecks(query) {
+    const q = new URLSearchParams(query);
+    // 直し終わったら、同じ遊び方で戻ってこられるようにする
+    if (IN_PANE) q.set('mode', 'self');
+    else {
+        q.set('mode', S.mode);
+        if (S.coach) q.set('coach', '1');
+    }
+    if (matchParams.has('test')) q.set('test', '1');
+    (IN_PANE ? window.top : window).location.href = '/decks.html?' + q;
+}
+let deckDraw = 0;
+async function showDeckChoice(pr) {
+    const draw = ++deckDraw;
+    const bar = $('prompt-bar');
+    const own = pr.title === '使うデッキを選ぶ';
+    const auto = own ? useDeck : null;
+    const make = (tag, cls, text) => {
+        const e = document.createElement(tag);
+        e.className = cls;
+        if (text) e.textContent = text;
+        return e;
+    };
+    const title = make('div', 'prompt-title', pr.title);
+    bar.append(title);
+    bar.classList.add('active');
+    let list = {decks: [], samples: []};
+    try {
+        const r = await fetch('/deck-list');
+        if (!r.ok) throw new Error();
+        list = await r.json();
+    } catch (e) { title.textContent += '（自分のデッキと絵を読み込めませんでした）'; }
+    if (draw !== deckDraw || bar.dataset.id !== String(pr.id)) return;   // 読み込むあいだに次の質問へ進んだか、描き直された
+    const choose = (tile, send) => {
+        send();
+        for (const x of bar.querySelectorAll('button')) x.disabled = true;
+        if (tile) tile.classList.add('chosen');
+        title.textContent = `${pr.title}　…相手を待っています`;
+    };
+    const useOwn = (i, tile) => {
+        lastDeck = String(i);
+        choose(tile, () => act({t: 'customDeck', id: pr.id, deck: list.decks[i].deck}));
+    };
+    if (auto !== null && modePicked) {
+        useDeck = null;
+        // 読み込み直したときに、もう一度同じデッキを使ったり試合を始めたりしないように、URL から外す
+        const rest = new URLSearchParams(location.search);
+        rest.delete('deck');
+        history.replaceState(null, '', location.pathname + (rest.size ? '?' + rest : ''));
+        if (list.decks[auto] && list.decks[auto].ready) return useOwn(+auto, null);
+    }
+    const grid = (text, extra) => {
+        const g = make('div', 'deck-grid');
+        if (text) {
+            const head = make('div', 'deck-head');
+            head.append(make('span', '', text), ...(extra ? [extra] : []));
+            bar.append(head);
+        }
+        bar.append(g);
+        return g;
+    };
+    const tile = (d, tag) => {
+        const b = make('button', 'deck-tile');
+        const face = make('span', 'deck-face', d.img ? '' : '？');
+        if (d.img) {
+            const img = make('img', '');
+            img.src = d.img; img.alt = '';
+            img.onerror = () => img.remove();
+            face.append(img);
+        }
+        b.append(face);
+        if (tag) b.append(make('span', 'deck-tag', tag));
+        b.append(make('span', 'deck-name', d.name), make('span', 'deck-flag', d.flag));
+        return b;
+    };
+    if (own) {
+        const add = make('button', 'deck-new', '＋ 新しく作る');
+        add.onclick = () => openDecks('new=1');
+        const g = grid('自分のデッキ', add);
+        list.decks.forEach((d, i) => {
+            const cell = make('div', 'deck-cell');
+            const b = tile(d, d.ready ? '' : d.short ? `あと${d.short}枚` : 'バディ未選択');
+            b.classList.toggle('draft', !d.ready);
+            b.classList.toggle('last', String(i) === (lastDeck ?? selectedDeck));
+            b.onclick = d.ready ? () => useOwn(i, b) : () => openDecks('edit=' + i);
+            const fix = make('button', 'deck-edit', '編集');
+            fix.setAttribute('aria-label', d.name + 'を編集');
+            fix.onclick = () => openDecks('edit=' + i);
+            cell.append(b, fix);
+            g.append(cell);
+        });
+    }
+    const g = grid(own && '用意されたデッキ');
+    const offset = pr.labels.length - list.samples.length;   // 相手のデッキ選びは、先頭に「ランダム」が入る
+    pr.labels.forEach((l, i) => {
+        const d = (list.samples.length && list.samples[i - offset]) || {name: l, flag: ''};
+        const strength = deckStrengthOf(pr, l);
+        const b = tile(d, strength && `AI強化・${strength}`);
+        b.dataset.promptIdx = String(i);
+        b.onclick = () => choose(b, () => answer(i));
+        g.append(b);
+    });
 }
 
 // ===== 質問 =====
@@ -558,6 +691,9 @@ function showPrompt(pr) {
     bar.dataset.id = pr.id;
     if (pr.cards && pr.cards.some(Boolean)) return showCardChoice(pr);
     bar.innerHTML = '';
+    const pickingDeck = /デッキを選ぶ/.test(pr.title || '') && !REVIEW_URL && !window.BF_STATIC;
+    bar.classList.toggle('deck-pick', pickingDeck);
+    if (pickingDeck) return showDeckChoice(pr);
     const title = document.createElement('div');
     title.className = 'prompt-title';
     title.textContent = pr.title;
@@ -917,23 +1053,29 @@ async function showFx(f) {
 // 見えないカード（ゲージ・相手の手札）は枚数の増減から、裏向きのカードを飛ばす。
 const MOVE_SEL = '.player-field .card[data-uid], .hand-bar .card[data-uid], #cast-layer > .card[data-uid]';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let lastCounts = null;
+let lastCounts = null, lastPhase = null;
 const sideOf = i => (i === (S.me === -1 ? 0 : S.me) ? '#bottom' : '#top');
 const handOf = i => (i === (S.me === -1 ? 0 : S.me) ? '#my-hand' : '#opponent-hand');
 const rectOf = sel => { const e = document.querySelector(sel); return e && e.getBoundingClientRect(); };
 function snapshot() {
     if (!S || !lastCounts) return null;
-    const rects = new Map(), inHand = new Set();
+    const rects = new Map(), inHand = new Set(), rests = new Set();
     for (const e of document.querySelectorAll(MOVE_SEL)) if (!rects.has(e.dataset.uid)) {
         rects.set(e.dataset.uid, e.getBoundingClientRect());
         if (e.closest('.hand-bar')) inHand.add(e.dataset.uid);
+        if (e.classList.contains('rest')) rests.add(e.dataset.uid);
     }
-    // 置き場は、カード1枚ぶんの大きさの位置（デッキの一番上、手札の最後のカード、ゲージの一番下のカード）
-    const zones = [0, 1].map(i => ({deck: rectOf(`${sideOf(i)} .deck .card`), hand: rectOf(`${handOf(i)} .hand-row .card:last-child`),
-        gauge: rectOf(`${sideOf(i)} .gauge-stack .card:last-child`)}));
-    return {rects, inHand, zones, counts: lastCounts};
+    // 置き場は、カード1枚ぶんの大きさの位置（デッキ・手札・ゲージ・ドロップ）
+    const zones = [0, 1].map(i => ({
+        deck: rectOf(`${sideOf(i)} .deck .card`) || rectOf(`${sideOf(i)} .deck`),
+        hand: rectOf(`${handOf(i)} .hand-row .card:last-child`) || rectOf(`${handOf(i)}`),
+        gauge: rectOf(`${sideOf(i)} .gauge-stack .card:last-child`) || rectOf(`${sideOf(i)} .gauge-stack`),
+        drop: rectOf(`${sideOf(i)} .drop .card`) || rectOf(`${sideOf(i)} .drop`),
+    }));
+    return {rects, inHand, rests, zones, counts: lastCounts, phase: lastPhase};
 }
 // el を from の位置から今の位置へ飛ばす。ghost を渡したときは、それを飛ばして el は最後に見せる
+const FLY_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
 function fly(el, from, ghost) {
     const to = el.getBoundingClientRect();
     if (!from || !to.width || Math.hypot(from.left - to.left, from.top - to.top) < 8) return;
@@ -944,13 +1086,29 @@ function fly(el, from, ghost) {
     el.style.visibility = 'hidden';
     const sx = from.width / to.width || 1, sy = from.height / to.height || 1;
     g.animate([{transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${sx}, ${sy})`}, {transform: 'none'}],
-        {duration: 450, easing: 'cubic-bezier(.2, .7, .3, 1)'}).onfinish = () => { g.remove(); el.style.visibility = ''; };
+        {duration: 420, easing: FLY_EASE}).onfinish = () => { g.remove(); el.style.visibility = ''; };
 }
-function animateMoves(before) {
-    const counts = S.players.map(p => ({hand: p.handCount, gauge: p.gauge, drop: p.drop.length}));
+// 画面から消えるカード（戻す操作で手札からデッキへ戻る札など）を from → to へ飛ばす
+function flyGhost(from, to, ghost) {
+    if (!from || !to || !to.width || Math.hypot(from.left - to.left, from.top - to.top) < 8) return;
+    const g = ghost || backEl();
+    g.classList.add('flying');
+    Object.assign(g.style, {left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px`});
+    $('fx-layer').append(g);
+    const sx = from.width / to.width || 1, sy = from.height / to.height || 1;
+    g.animate([{transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${sx}, ${sy})`}, {transform: 'none'}],
+        {duration: 420, easing: FLY_EASE}).onfinish = () => g.remove();
+}
+function animateMoves(before, didUndo = false) {
+    const counts = S.players.map(p => ({hand: p.handCount, gauge: p.gauge, drop: p.drop.length, deck: p.deck}));
     const prev = before && before.counts;
     lastCounts = counts;
-    if (!before || reduceMotion.matches) return;
+    lastPhase = S.phase;
+    if (!before) return;
+    if (reduceMotion.matches) {
+        if (didUndo && before.phase !== S.phase) $('phase-indicator')?.animate([{opacity: 0.4}, {opacity: 1}], {duration: 200});
+        return;
+    }
     const ownerOf = el => { const s = el.closest('#top, #bottom, #my-hand, #opponent-hand'); if (!s) return null;
         const mine = S.me === -1 ? 0 : S.me; return s.id === 'bottom' || s.id === 'my-hand' ? mine : 1 - mine; };
     const seen = new Set();
@@ -960,30 +1118,74 @@ function animateMoves(before) {
         seen.add(uid);
         let from = before.rects.get(uid);
         if (!from) {
-            // 新しく見えたカードは、どこから来たかを置き場と枚数の増減から決める
+            // 新しく見えたカードは、どこから来たかを置き場と枚数の増減から決める（1手戻すときは逆向きに辿る）
             const i = ownerOf(el), z = i === null ? before.zones[1 - (S.me === -1 ? 0 : S.me)] : before.zones[i];
-            if (el.closest('.hand-bar')) from = z.deck;                                                  // 引いた
-            else if (el.closest('.drop')) from = prev[i].gauge > counts[i].gauge ? z.gauge : prev[i].hand > counts[i].hand ? z.hand : null;  // 払ったゲージ・捨てた手札
-            else from = z.hand;                                                                            // 相手が手札から使った・コールした
+            if (el.closest('.hand-bar')) {
+                from = didUndo && prev[i].drop > counts[i].drop ? z.drop
+                    : didUndo && prev[i].gauge > counts[i].gauge ? z.gauge : z.deck;
+            } else if (el.closest('.drop')) {
+                from = prev[i].gauge > counts[i].gauge ? z.gauge : prev[i].hand > counts[i].hand ? z.hand : null;
+            } else {
+                from = didUndo && i !== null && prev[i].drop > counts[i].drop ? z.drop : z.hand;
+            }
         }
         fly(el, from);
+        // 1手戻すでレストからスタンドへ戻った場のカードを逆回転で起こす
+        if (didUndo && before.rests.has(uid) && !el.classList.contains('rest') && el.closest('.player-field')) {
+            el.animate([{transform: 'rotate(90deg)'}, {transform: 'none'}], {duration: 260, easing: FLY_EASE});
+        }
     }
-    // 見えない移動：ゲージが増えた（手札からチャージ、デッキの上から）・相手の手札が増えた（引いた）
-    // 自分の手札から消えたカードがあれば、ゲージへはそのカードの位置から飛ばす
+    // 見えない移動：ゲージ・デッキ・相手手札の増減を逆向きも含めて飛ばす
     const gone = [...before.inHand].filter(uid => !seen.has(uid)).map(uid => before.rects.get(uid));
     for (const i of [0, 1]) {
         const z = before.zones[i];
         const g = counts[i].gauge - prev[i].gauge;
-        if (g > 0) [...document.querySelectorAll(`${sideOf(i)} .gauge-stack .card`)].slice(-g)
-            .forEach(el => fly(el, prev[i].hand > counts[i].hand ? (handOf(i) === '#my-hand' && gone.shift()) || z.hand : z.deck, backEl()));
+        if (g > 0) {
+            const fromG = didUndo && prev[i].drop > counts[i].drop ? () => z.drop
+                : () => prev[i].hand > counts[i].hand ? (handOf(i) === '#my-hand' && gone.shift()) || z.hand : z.deck;
+            [...document.querySelectorAll(`${sideOf(i)} .gauge-stack .card`)].slice(-g).forEach(el => fly(el, fromG(), backEl()));
+        }
+        const d = counts[i].deck - prev[i].deck;
+        if (didUndo && d > 0) {
+            const deckTo = rectOf(`${sideOf(i)} .deck .card`) || rectOf(`${sideOf(i)} .deck`);
+            for (let k = 0; k < d; k++) {
+                const fromD = (handOf(i) === '#my-hand' && gone.shift())
+                    || (prev[i].drop > counts[i].drop ? z.drop : prev[i].gauge > counts[i].gauge ? z.gauge : z.hand);
+                flyGhost(fromD, deckTo, backEl());
+            }
+        }
         const h = counts[i].hand - prev[i].hand;
-        if (h > 0 && handOf(i) === '#opponent-hand') [...document.querySelectorAll('#opponent-hand .hand-row .card')].slice(-h)
-            .forEach(el => fly(el, z.deck, backEl()));
+        if (h > 0 && handOf(i) === '#opponent-hand') {
+            const fromH = didUndo && prev[i].drop > counts[i].drop ? z.drop : didUndo && prev[i].gauge > counts[i].gauge ? z.gauge : z.deck;
+            [...document.querySelectorAll('#opponent-hand .hand-row .card')].slice(-h).forEach(el => fly(el, fromH, backEl()));
+        }
+    }
+    // カードが動かない戻し（チャージしない→戻す等）でも、フェイズ表示を左から滑り込ませて戻ったことを伝える
+    if (didUndo && before.phase !== S.phase) {
+        $('phase-indicator')?.animate([{transform: 'translateX(-16px)', opacity: 0.45}, {transform: 'none', opacity: 1}], {duration: 280, easing: FLY_EASE});
     }
 }
 
 // ===== 決着 =====
 let resultClosed = false;
+// いま使ったデッキの編集画面を開く。用意したデッキは、コピーして編集する形で開く
+async function fixDeck({deckName, deckRecipe}) {
+    let query = '';
+    try {
+        const [{decks}, {samples, cards}] = await Promise.all(['/my-decks', '/catalog'].map(u => fetch(u).then(r => r.json())));
+        const nameOf = new Map(cards.map(c => [c.engineNo, c.name]));
+        const key = names => names.sort().join();
+        const used = key((deckRecipe || []).map(c => c.name));
+        // 同じ名前のデッキが2つあるときは、中身も同じ方を選ぶ
+        const exact = d => d.name === deckName && key(Object.entries(d.cards).flatMap(([id, n]) => Array(n).fill(nameOf.get(id)))) === used;
+        const named = d => d.name === deckName;
+        for (const same of [exact, named]) for (const [to, list] of [['edit', decks], ['copy', samples]]) {
+            const i = list.findIndex(same);
+            if (!query && i >= 0) query = `${to}=${i}`;
+        }
+    } catch { /* 読めなければ一覧を開く */ }
+    openDecks(query);
+}
 let matchReports = null, matchReportsFor = null;
 const REPORT_STATE = {
     received: '受付', fixing: '調べている', done: '完了', stopped: '要確認', skipped: '記録のみ',
@@ -1031,6 +1233,12 @@ function renderResult() {
     const row = document.createElement('div');
     row.className = 'result-buttons';
     if (S.me !== -1) { const again = document.createElement('button'); again.className = 'primary'; again.textContent = '新しいゲーム'; again.onclick = () => act({t: 'new'}); row.append(again); }
+    if (S.me !== -1 && !REVIEW_URL && !window.BF_STATIC) {
+        const fix = document.createElement('button');
+        fix.textContent = 'デッキを修正する？';
+        fix.onclick = () => { fix.disabled = true; fixDeck(S.players[S.me]); };
+        row.append(fix);
+    }
     box.append(big, list, row);
 
     // 勝利後は、デッキレシピをその場で開ける（あいさつはユーザーの指示で出さない）
@@ -1297,10 +1505,11 @@ function render() {
     hand($('opponent-hand'), op, false);
     hand($('my-hand'), me, true);
     $('log').innerHTML = S.log.map(s => `<div>${s}</div>`).join('');
+    const didUndo = !!(S.undoSeq && S.undoSeq !== undoSeen);
     renderCenter();
     queueFx();
     renderResult();
-    animateMoves(before);
+    animateMoves(before, didUndo);
 
     if (localConfirm && localConfirm.kind === 'attack' && (S.prompt || S.turn !== S.me || S.phase !== 'attack' || !S.sel.length)) localConfirm = null;  // 場面が変わったら確認は取り下げる
 if (localConfirm && localConfirm.kind === 'next' && (S.prompt || S.turn !== S.me || !NEXT[S.phase])) localConfirm = null;

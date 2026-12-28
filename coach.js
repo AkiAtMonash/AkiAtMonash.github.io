@@ -87,11 +87,17 @@ if (typeof document !== 'undefined') (() => {
             <option value="rule">ルール（動きがおかしい）</option>
             <option value="play">打ち方（戦い方の指摘）</option>
         </select>
+        <div id="coach-dest" hidden>
+            <label>送り先</label>
+            <div class="dest"><label><input type="checkbox" id="coach-issue" checked> GitHub の issue</label></div>
+            <div class="dest" id="coach-ai"></div>
+        </div>
         <div class="row">
             <button type="button" class="primary" id="coach-send">送る</button>
             <button type="button" id="coach-close">閉じる</button>
         </div>
-        <div class="note" id="coach-note"></div>`;
+        <div class="note" id="coach-note"></div>
+        <div id="coach-answers"></div>`;
     document.body.append(fab, panel);
 
     // 広い画面では、頭・手札・質問・指摘を右の列にまとめる。
@@ -125,6 +131,41 @@ if (typeof document !== 'undefined') (() => {
     const note = msg => { $('coach-note').textContent = msg; };
     let sent = 0;
 
+    // 「AI に理由を聞く」送り先（Claude Code・Antigravity・OpenCode）。この PC に CLI があるものだけ出す。
+    // 選んだ送り先は次の試合でも覚えておく
+    const ASK_KEY = 'bf-coach-ask';
+    const savedAsk = (() => { try { return JSON.parse(localStorage.getItem(ASK_KEY)) || {}; } catch (e) { return {}; } })();
+    const askBoxes = () => [...document.querySelectorAll('#coach-ai input[type=checkbox]')];
+    const saveAsk = () => {
+        const o = {issue: $('coach-issue').checked};
+        for (const b of askBoxes()) o[b.value] = b.checked;
+        try { localStorage.setItem(ASK_KEY, JSON.stringify(o)); } catch (e) { /* 覚えられなくても送れる */ }
+    };
+    if (savedAsk.issue === false) $('coach-issue').checked = false;
+    $('coach-issue').onchange = saveAsk;
+    const loadTargets = () => fetch('/coach/ask-targets').then(r => r.ok ? r.json() : null).then(d => {
+        const list = (d && d.targets || []).filter(t => t.ok);
+        if (!list.length) return;
+        $('coach-ai').innerHTML = list.map(t => `<label><input type="checkbox" value="${t.id}"${savedAsk[t.id] ? ' checked' : ''}> ${t.name}に理由を聞く</label>`).join('');
+        for (const b of askBoxes()) b.onchange = saveAsk;
+        $('coach-dest').hidden = false;
+    }).catch(() => {});
+    if (!staticSite) loadTargets();
+
+    // AI の答え。送った指摘ごとに、送り先ごとの状態（考え中・答え・失敗）を並べる
+    const answers = [];   // {id, text, tools: {tool: {name, status, answer, error}}}
+    const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+    const drawAnswers = () => {
+        $('coach-answers').innerHTML = answers.slice().reverse().map(a => `
+            <div class="ans">
+                <div class="q">「${esc(a.text)}」</div>
+                ${Object.values(a.tools).map(t => `<details${t.status === 'answered' ? ' open' : ''}>
+                    <summary>${esc(t.name)}：${t.status === 'asking' ? '考え中…' : t.status === 'answered' ? '答え' : '失敗'}</summary>
+                    <div class="body">${esc(t.status === 'answered' ? t.answer : t.error || '')}</div>
+                </details>`).join('')}
+            </div>`).join('');
+    };
+
     // 書いている間はボットの手を止める（止めないと盤面が変わり、パスや対抗の画面が入力欄の上に出る）。
     // 止めたまま試合が進まなくならないよう、サーバー側は期限つき。開いている間だけ延ばす。
     // 配信版は2席とも人が打つので、止める相手がいない
@@ -144,6 +185,7 @@ if (typeof document !== 'undefined') (() => {
     window.addEventListener('pagehide', () => hold(0));   // 画面を閉じたら動かし直す
 
     fab.onclick = () => {
+        fab.classList.remove('has-answer');
         panel.hidden = !panel.hidden;
         if (!panel.hidden) {
             setHold(true);
@@ -171,13 +213,21 @@ if (typeof document !== 'undefined') (() => {
         }
         note('送信中…');
         try {
+            const ask = askBoxes().filter(b => b.checked).map(b => b.value);
+            const issue = $('coach-issue').checked;
+            if (!issue && !ask.length) return note('送り先を1つ以上選んでください');
             const res = await fetch('/coach/comment', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({seat, text, expect, kind: $('coach-kind').value}),
+                body: JSON.stringify({seat, text, expect, kind: $('coach-kind').value, ask, issue}),
             });
             const out = await res.json();
             if (!res.ok) return note(out.error || '送れませんでした');
+            if (out.ask && out.ask.length) {
+                const names = Object.fromEntries(askBoxes().map(b => [b.value, b.parentElement.textContent.replace('に理由を聞く', '').trim()]));
+                answers.push({id: out.id, text: text || expect, tools: Object.fromEntries(out.ask.map(t => [t, {name: names[t] || t, status: 'asking'}]))});
+                drawAnswers();
+            }
             $('coach-text').value = '';
             $('coach-expect').value = '';
             sent++;
@@ -194,6 +244,14 @@ if (typeof document !== 'undefined') (() => {
     if (typeof socket !== 'undefined' && socket && socket.on) {
         socket.on('coach-report', m => {
             if (m && m.issueUrl && !panel.hidden) note('issue を作りました: ' + m.issueUrl);
+        });
+        // AI の答えが返ってきたら、その指摘の欄に入れる。閉じていればボタンに印を付ける
+        socket.on('coach-answer', m => {
+            const a = m && answers.find(x => x.id === m.id);
+            if (!a) return;   // ほかの人（別の画面）が送った指摘
+            a.tools[m.tool] = {...a.tools[m.tool], name: m.name, status: m.status, answer: m.answer, error: m.error};
+            drawAnswers();
+            if (m.status !== 'asking' && panel.hidden) fab.classList.add('has-answer');
         });
     }
 
