@@ -1,6 +1,6 @@
 // アプリ本体だけ先に切り替え、画像は保存済みの分を再利用して続きから取得する。
 importScripts('/image-list.js');
-const VERSION = 'buddyfight-v11';
+const VERSION = 'buddyfight-v12';
 const ART = 'buddyfight-art-v1';
 const CORE = [
     '/',

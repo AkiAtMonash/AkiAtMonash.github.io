@@ -918,3 +918,70 @@ body.review-mode #my-hand .hand-row { transform: scale(.72); transform-origin: b
 .set-row .soul-stack { --sstep: clamp(2px, calc(var(--cw) * 0.05), 4px); }
 /* 画像のないカード（文字で出すカード）は、上の「ソウルN」の帯とカード名が重ならないよう名前を下げる */
 .card.text-only:has(.card-soul) .card-name { padding-top: 16px; }
+
+/* ===== 横に寝かせたスマホ（自分同士は、この中に1Pと2Pの画面が左右に並ぶ） =====
+   高さが足りず、縦5段の並びではカードが最小の大きさになって左右が余る。
+   片側を1列（モンスター3つ・フラッグ・小さい置き場）に並べ、空いた高さをカードと手札に回す。
+   振り返りの画面（review-mode）は、コマの見た目を変えないよう今までの並びのまま */
+@media (max-width: 900px) and (max-height: 480px) and (min-aspect-ratio: 1/1) {
+    body:not(.review-mode) {
+        /* 横は モンスター1.14×3＋フラッグ1＋小さい置き場0.76×3、縦は 見出し＋場2列＋手札 が収まる大きさ */
+        --cwb: clamp(34px, min(calc((100vw - 44px) / 6.75), calc((100dvh - 74px) / 4.05)), 110px);
+        --cw: var(--cwb);
+        --ch: calc(var(--cw) * 1.42);
+        --tile: calc(var(--ch) + 8px);
+        --hcw: calc(var(--cwb) * 1.3);
+        --hch: calc(var(--hcw) * 1.42);
+        /* 見出しと場2列を引いた残りの高さを、全部手札に使う */
+        --hpeek: clamp(calc(var(--hch) * 0.55), calc(100dvh - 71px - 2 * var(--tile)), var(--hch));
+    }
+    body:not(.review-mode) .player-field {
+        grid-template-columns: minmax(0, 0.76fr) repeat(3, minmax(0, 1.14fr)) minmax(0, 1fr) repeat(3, minmax(0, 0.51fr));
+        grid-template-rows: repeat(2, calc((var(--tile) - 3px) / 2));
+        grid-template-areas:
+            "gauge left center right flag set   set  set"
+            "life  left center right flag buddy deck drop";
+        gap: 3px;
+        padding: 1px;
+    }
+    body:not(.review-mode) .opponent-side {
+        grid-template-columns: repeat(3, minmax(0, 0.51fr)) minmax(0, 1fr) repeat(3, minmax(0, 1.14fr)) minmax(0, 0.76fr);
+        grid-template-areas:
+            "drop deck buddy flag right center left life"
+            "set  set  set   flag right center left gauge";
+    }
+    /* 処理待ちのカードは、コール先を選ぶときに隠れないフラッグの上に重ねる（置き場は game.js が style で決めるので上書きする） */
+    body:not(.review-mode) .pending-tile { grid-area: flag !important; z-index: 9; pointer-events: none; }
+    /* 半分の高さの置き場は、その高さに収まる大きさにする */
+    body:not(.review-mode) :is(.gauge, .drop, .deck, .life, .set, .buddy) { --cw: calc(var(--cwb) * 0.46); --ch: calc(var(--cw) * 1.42); }
+    /* 設置は3枚まで横に並び、4枚目からは置き場の幅に収まるだけ重ねる（モンスターの列は狭めない） */
+    body:not(.review-mode) .set { container-type: inline-size; }
+    body:not(.review-mode) .set-row { flex-wrap: nowrap; gap: 0; }
+    body:not(.review-mode) .set-row > :not(:first-child) { margin-left: min(3px, calc((100cqw - 4px - var(--n) * var(--cw)) / (var(--n) - 1))); }
+    body:not(.review-mode) .set-row .card { width: var(--cw); height: var(--ch); }
+    body:not(.review-mode) .life-display { font-size: 26px; }
+    body:not(.review-mode) #center-divider { min-height: 0; margin: 1px 0; }
+    /* 小さい置き場のカードの数値は読めないので出さない（押せばアップで読める）。置き場の名前は、カードがあるときは絵を隠さないよう消す */
+    body:not(.review-mode) :is(.drop, .set, .buddy) .card-foot { display: none; }
+    body:not(.review-mode) .mat-tile:has(.card) > .zone-label { display: none; }
+    body:not(.review-mode) .life .zone-label { font-size: 7px; letter-spacing: -0.02em; }
+    /* ゲージは何枚でも、半分の高さの置き場からはみ出さない間隔で重ねる */
+    body:not(.review-mode) .player-field .gauge-stack { --gstep: min(calc(var(--cw) * 0.3), calc(var(--cw) * 0.8 / var(--n, 1))); }
+    body:not(.review-mode) .player-field .gauge-stack .card { top: calc(var(--i) * var(--gstep) - var(--cw) * 0.25); }
+    /* 攻撃力・打撃力・防御力は、隣のカードや見出しにかからないよう、細くしてカードの下の端に重ねる */
+    body:not(.review-mode) .stat-badges { bottom: -8px; gap: 0; }
+    body:not(.review-mode) .stat-badges .badge { min-width: 0; font-size: 7px; letter-spacing: -0.02em; }
+    body:not(.review-mode) .stat-badges .badge.pow { padding: 0 1px 0 5px; }
+    body:not(.review-mode) .stat-badges .badge.def { padding: 0 1px; }
+    body:not(.review-mode) .stat-badges .badge.crit { width: 13px; height: 13px; }
+    /* アイテムはフラッグに深めに重ね、右の設置・バディを隠さない */
+    body:not(.review-mode) .flag-stack .card.on-flag { left: 5%; top: 8%; }
+    /* カードのアップは絵と説明を左右に並べ、ボタンが手札に隠れない高さに収める */
+    body:not(.review-mode) #zoom .zoom-box { max-height: calc(100dvh - var(--hpeek) - 14px); padding: 8px; gap: 6px; }
+    body:not(.review-mode) #zoom-card img { float: left; max-width: 38%; max-height: calc(100dvh - var(--hpeek) - 90px); margin: 0 10px 0 0; }
+    /* アップの間は、選んだ手札を持ち上げない（アップの「戻る」に重なるため。黄色い枠は残る） */
+    body.zooming:not(.review-mode) #my-hand .card.selected { translate: 0; transform: none; }
+    body:not(.review-mode) #zoom-buttons { gap: 6px; }
+    body:not(.review-mode) #zoom .peek-btn { min-height: 26px; padding: 2px 8px; font-size: 11px; }
+    body:not(.review-mode) #zoom-buttons button { flex: 1 1 28%; min-height: 40px; padding: 4px 8px; }
+}

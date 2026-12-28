@@ -245,6 +245,7 @@ function flagStack(flagEl, itemEl) {
 function setRow(cards, opts) {
     const r = document.createElement('div');
     r.className = 'set-row';
+    r.style.setProperty('--n', cards.length);  // 横向きのスマホで、枚数に合わせて重ねる幅を決める
     for (const c of cards) r.append(placed(c, opts));
     return r;
 }
