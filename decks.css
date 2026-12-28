@@ -654,3 +654,6 @@ h1.grow {
 .to-custom .count span {
     color: #ffd400;
 }
+.library-actions { flex-wrap: wrap; }
+.library-actions a { margin-right: auto; align-self: center; }
+.library-actions button { flex: none; font-size: 13px; padding: 8px 10px; }

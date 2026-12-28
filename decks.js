@@ -87,6 +87,7 @@ async function save(next, play) {
             body: JSON.stringify({ version, decks: next }),
         });
         if (response.status === 409) return alert('別の画面で一覧が更新されました。再読み込みしてください。');
+        if (response.status === 400) return alert('保存できないデッキが含まれています。内容を確認してください。');
         if (!response.ok) throw Error();
         ({ decks, version } = await response.json());
         if (dialog.open) dialog.close();
@@ -133,7 +134,9 @@ function library() {
     $('#toast').hidden = true;
     window.scrollTo(0, 0);
     main.innerHTML = `<header class="hero"><div><small>DECK LIBRARY</small><h1>自分のデッキ</h1></div>${button('new', '＋ 新規作成', 'primary')}</header>
-    <a href="${matchUrl()}">‹ ${args.has('mode') ? 'デッキ選びへ' : '対戦メニューへ'}</a>
+    <nav class="library-actions"><a href="${matchUrl()}">‹ ${args.has('mode') ? 'デッキ選びへ' : '対戦メニューへ'}</a>
+    ${decks.length ? button('export', '書き出す') : ''}${button('import', '読み込む')}
+    <input type="file" id="backup" hidden accept=".json"></nav>
     <div class="cards">${decks.map((x, i) => box(x, i)).join('') || '<p>まだデッキがありません。新しく作るか、下のデッキをコピーできます。</p>'}</div>
     <h2>既存のデッキから作る</h2><div class="cards">${samples.map((x, i) => box(x, i, true)).join('')}</div>
 `;
@@ -373,6 +376,30 @@ document.onclick = async (e) => {
     if (!b) return;
     const [a, id] = b.dataset.do.split(':');
     switch (a) {
+        case 'export': {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(new Blob([JSON.stringify({ decks })], { type: 'application/json' }));
+            link.download = 'バディファイトのデッキ.json';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            return;
+        }
+        case 'import': {
+            const input = $('#backup');
+            input.value = '';
+            input.onchange = async () => {
+                if (!input.files[0]) return;
+                try {
+                    const { decks: incoming } = JSON.parse(await input.files[0].text());
+                    if (!Array.isArray(incoming) || !incoming.length) throw Error();
+                    if (await ask(incoming.length + '件のデッキを一覧に追加しますか？', '追加する'))
+                        await save(decks.concat(incoming));
+                } catch {
+                    alert('デッキを書き出したJSONファイルを選んでください。');
+                }
+            };
+            return input.click();
+        }
         case 'new':
             return choose();
         case 'exit':

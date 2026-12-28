@@ -30,5 +30,7 @@ def get(x):
 with ThreadPoolExecutor(4) as pool:
     failed = [i for i in pool.map(get, todo) if i]
 names = sorted(f for f in os.listdir(JP) if f.endswith('.webp'))
-open('image-list.js', 'w').write('window.BF_IMAGES = new Set(' + json.dumps(names) + ');\n')
+# 2行目（BF_EXTRAS：裏面やフラッグなど、通信なしのときに要るほかの絵）はそのまま残す。sw.js も読むので window でなく self
+extras = [l for l in open('image-list.js') if l.startswith('self.BF_EXTRAS')]
+open('image-list.js', 'w').write('self.BF_IMAGES = new Set(' + json.dumps(names) + ');\n' + ''.join(extras))
 print(len(names), '枚。取れなかった:', failed)

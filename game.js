@@ -1504,7 +1504,11 @@ function render() {
     fieldSeen = new Set(fieldNow);
     hand($('opponent-hand'), op, false);
     hand($('my-hand'), me, true);
-    $('log').innerHTML = S.log.map(s => `<div>${s}</div>`).join('');
+    $('log').replaceChildren(...S.log.map(s => {
+        const line = document.createElement('div');
+        line.textContent = s;
+        return line;
+    }));
     const didUndo = !!(S.undoSeq && S.undoSeq !== undoSeen);
     renderCenter();
     queueFx();

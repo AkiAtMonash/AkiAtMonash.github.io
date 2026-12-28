@@ -19,11 +19,11 @@
     <!-- エンジンとボットは bot-worker.js（Web Worker）で動く。PC もサーバーも要らない -->
     <iframe id="pane" title="対戦画面"></iframe>
     <!-- Mac の localhost:3000 と同じ画面を、同じ URL の指定（mode・coach・deck）で開く。デッキ作成もこの枠の中で開くので、試合は消えない -->
-    <script>document.getElementById('pane').src = '/' + location.search;</script>
     <script src="/bot-host.js"></script>
     <script>
         try { screen.orientation.unlock(); } catch (e) {}   // self.html で決めた横向きを戻す
-        if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
+        document.getElementById('pane').src = '/' + location.search;
     </script>
+    <script src="/offline.js"></script>
 </body>
 </html>
