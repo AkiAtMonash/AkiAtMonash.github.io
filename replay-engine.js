@@ -123,7 +123,7 @@ const DECKS = [
 
 // castDelay: 魔法・必殺技を使ったとき、両者に見せるため効果の前後で待つミリ秒（テストでは0）
 // botSeat: 外から操作する席（BOT_SEAT）。その席にはデッキを聞かず、もう一方の人が「ランダム」か指定で決める
-function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state = null, seed = null, firstSeed = null, child = [], elementary = [], think = false, idle = true} = {}) {
+function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state = null, seed = null, firstSeed = null, child = [], elementary = [], think = false, idle = true, legacyCont = false} = {}) {
   let G, uid = 0, busy = false, promptSeq = 0, fxSeq = 0, lastIdle = {snap: null, acts: []};
   // 「1手戻す」の戻り先。人が操作を始めた時点の盤面を積む（ボットの手と前のターンは積まない）
   let undoStack = [];
@@ -4244,6 +4244,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }});
   def('BT03/0041', {name: 'コンティニュー！', type: 'spell', attr: ['冒険者', 'Dエネミー'], cost: {gauge: 1},
     text: ['■【使用コスト】ゲージ１を払う。', '■君のドロップのサイズ２以下の《冒険者》と《Dエネミー》１枚ずつを、【コールコスト】を払ってコールする。'],
+    // legacyCont: 学習時の版と同じく、対象がなければ選択肢に出さない（学習したNNに見せる盤面だけで使う）
+    can: p => !legacyCont || (p.drop.some(x => x.d.type === 'monster' && sizeOf(x) <= 2 && isAdv(x)) && p.drop.some(x => x.d.type === 'monster' && sizeOf(x) <= 2 && isEnemy(x))),
     // 両方がドロップにないと、使えてもコールはできない（公式Q251。対象がなくても使えるのは公式Q178と同じ）
     declare: async p => {
       const out = {}, ok = f => p.drop.some(x => x.d.type === 'monster' && sizeOf(x) <= 2 && f(x));
@@ -7485,6 +7487,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const v = {
       me: pi, turn: G.turn, turnNo: G.turnNo, phase: G.phase, over: G.over && G.over.i, sel: G.sel.map(c => c.uid), sneak: G.sel.length > 0 && G.sel.every(c => c.d.sneak || c.tm.sneak === G.turnNo),
       canAttack: canAttack(), canUndo: canUndo(pi), undoSeq, log: G.log.slice(0, 80), players: G.p.map(sideView),
+      // 先読みの中の盤面だけに、勝率予測モデルの入力（相手の手札と、先攻か）を足す。画面に送る盤面には入れない
+      ...(think && (pi === 0 || pi === 1) ? {foeHand: G.p[1 - pi].hand.map(c => c.d.name), isFirst: (G.turnNo % 2 === 1) === (G.turn === pi)} : {}),
       gaugePick: G.gaugePick && G.gaugePick.owner === pi ? G.gaugePick.cards.map(x => G.p[pi].gauge.indexOf(x)) : [],
       casting: G.casting.map(x => ({card: cardView(x.c), by: x.p.name, ability: !!x.ability, text: x.text || null})),
       battle: battleView(), fx: G.fx, greetings: GREETINGS,
