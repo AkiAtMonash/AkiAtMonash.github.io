@@ -146,6 +146,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   const sleep = ms => ms > 0 ? new Promise(r => setTimeout(r, ms)) : Promise.resolve();
   const pending = [null, null];
 
+  // 【起動】は、選ぶ対象がなくても使える。コストは払い、できない部分だけ何も起きない（公式の詳細ルール ver.3.10「能力の解決」の例外処理、公式Q178）。
+  // うっかり払わないようにラベルで知らせる。ボットもこの印を見て、対象のない【起動】を候補から外す（tools/policy.js の isAimless）
+  const aimed = (hasTarget, label) => hasTarget ? label : `${label}（対象なし）`;
+
   // ===== カードデータ =====
   const D = {};
   // local: 元のシミュレーターに入っていた英語版の画像（日本語版の画像が読めないときの予備）
@@ -212,8 +216,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
           p.field[areaOf(x)] = null; p.drop.push(...x.soul.splice(0)); x.tm = {}; x.rest = false; c.soul.push(x);
           log(`${x.d.name} を ${c.d.name} のソウルに入れた`);
         }});
-      if (c.soul.length && monsters(foe(p)).length) o.push({
-        label: '【起動】フルファイヤー（ソウル１枚を捨てて相手モンスターを破壊）', text: [c.d.text[1]],
+      if (c.soul.length) o.push({
+        label: aimed(monsters(foe(p)).length, '【起動】フルファイヤー（ソウル１枚を捨てて相手モンスターを破壊）'), text: [c.d.text[1]],
         declare: p => pick(p, '破壊する相手のモンスターを選ぶ', monsters(foe(p))),
         value: async (p, c, t) => {
           if (!areaOf(c) || !c.soul.length) return;
@@ -704,14 +708,14 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   def('BT01/0060', {name: 'ノイジィ・ダンスルーム', type: 'spell', set: true, attr: ['72柱', '召喚'], world: 'マジックワールド', cost: {gauge: 1},
     text: ['『設置』（このカードは場に置いて使う）', '■【使用コスト】ゲージ１を払う。', '■君の場の《72柱》全てを、攻撃力＋1000する。', '■【起動】ゲージ１を払ってよい。払ったら、君の場の《72柱》１枚を手札に戻す。この能力は１ターンに１回だけ使える。'],
     auraAll: (p, x) => x.d.attr.includes('72柱') ? {pow: 1000} : null,
-    acts: (p, c) => p.used[c.uid] !== G.turnNo && p.gauge.length && monsters(p).some(x => x.d.attr.includes('72柱')) ? [{
-      label: '【起動】ゲージ１で《72柱》を手札に戻す',
+    acts: (p, c) => p.used[c.uid] !== G.turnNo && p.gauge.length ? [{
+      label: aimed(monsters(p).some(x => x.d.attr.includes('72柱')), '【起動】ゲージ１で《72柱》を手札に戻す'),
       value: async () => {
         if (!areaOf(c) || p.used[c.uid] === G.turnNo) return;
         const t = await pick(p, '手札に戻す《72柱》を選ぶ', monsters(p).filter(x => x.d.attr.includes('72柱')));
-        if (!t) return;
         p.used[c.uid] = G.turnNo;
         await pay(p, {gauge: 1});
+        if (!t) return;
         toZone(t, p.hand);
         log(`${t.d.name} を手札に戻した`);
       }}] : []});
@@ -859,8 +863,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
 
   def('BT02/0021', {name: 'サイキックナイフ・ドラゴン', type: 'monster', size: 1, pow: 3000, crit: 1, def: 4000, attr: ['武装騎竜', '白竜'], world: 'ドラゴンワールド',
     text: ['■【起動】“サイコダガー”このカードを【レスト】してよい。【レスト】したら、場の防御力4000以下のモンスター１枚を破壊する！'],
-    acts: (p, c) => !c.rest && allMonsters().some(x => val(x, 'def') <= 4000) ? [{
-      label: '【起動】サイコダガー（レストして防御力4000以下を破壊）',
+    acts: (p, c) => !c.rest ? [{
+      label: aimed(allMonsters().some(x => val(x, 'def') <= 4000), '【起動】サイコダガー（レストして防御力4000以下を破壊）'),
       declare: p => pick(p, '破壊するモンスターを選ぶ', allMonsters().filter(x => val(x, 'def') <= 4000)),
       pay: async (p, c) => { if (!areaOf(c)) return false; c.rest = true; },
       value: async (p, c, t) => { if (t) await destroy(t); }}] : []});
@@ -1044,8 +1048,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
 
   def('BT02/0084', {name: 'ガンロッド マーティル', type: 'item', pow: 2000, crit: 1, attr: ['武器'], world: 'マジックワールド',
     text: ['■【起動】“エーテルブースト”このカードを【レスト】してよい。【レスト】したら、そのターン中、君の場のモンスター１枚の攻撃力＋3000！'],
-    acts: (p, c) => !c.rest && monsters(p).length ? [{
-      label: '【起動】エーテルブースト（レストで攻撃力＋3000）',
+    acts: (p, c) => !c.rest ? [{
+      label: aimed(monsters(p).length, '【起動】エーテルブースト（レストで攻撃力＋3000）'),
       declare: p => pick(p, '攻撃力を＋3000するモンスターを選ぶ', monsters(p)),
       pay: async (p, c) => { if (!areaOf(c)) return false; c.rest = true; },
       value: async (p, c, t) => { if (t) { t.tm.pow = (t.tm.pow || 0) + 3000; log(`${t.d.name} の攻撃力＋3000`); } }}] : []});
@@ -1079,15 +1083,15 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   def('BT02/S005', {name: 'ナノマシン忍者 月影', type: 'monster', size: 1, pow: 5000, crit: 2, def: 1000, attr: ['忍者'], world: 'カタナワールド', stayDiscard: true,
     text: ['■“ナノマシン空蝉”このカードが破壊される場合、手札のモンスター以外のカード１枚を捨ててよい。捨てたら、このカードを場に残せる！']});
 
-  const heartActs = (p, c) => p.used[c.uid] !== G.turnNo && monsters(foe(p)).length && p.hand.some(x => x.d.attr.includes('魔術師')) ? [{
-    label: '【起動】マギカブラスター（魔術師を捨てて相手モンスターを破壊）',
+  const heartActs = (p, c) => p.used[c.uid] !== G.turnNo && p.hand.some(x => x.d.attr.includes('魔術師')) ? [{
+    label: aimed(monsters(foe(p)).length, '【起動】マギカブラスター（魔術師を捨てて相手モンスターを破壊）'),
     declare: p => pick(p, '破壊する相手モンスターを選ぶ', monsters(foe(p))),
     pay: async (p, c) => {
       const x = await pick(p, '捨てる《魔術師》を選ぶ', p.hand.filter(y => y.d.attr.includes('魔術師')));
       if (!x) return false;
       await discardHand(p, x);
     },
-    value: async (p, c, t) => { if (!t) return; p.used[c.uid] = G.turnNo; await destroy(t); }}] : [];
+    value: async (p, c, t) => { p.used[c.uid] = G.turnNo; if (t) await destroy(t); }}] : [];
   def('BT02/0011', {name: '撃滅の魔女 ハーティ・ザ・デバステイター', type: 'monster', size: 3, pow: 6000, crit: 2, def: 6000, attr: ['魔術師', '破壊'], world: 'マジックワールド', cost: {gauge: 3}, kw: ['2回攻撃'], linkCounter: true,
     text: ['■【コールコスト】ゲージ３を払う。', '■【起動】“マギカブラスター”手札の《魔術師》１枚を捨ててよい。捨てたら、相手の場のモンスター１枚を破壊する。この能力は１ターンに１回だけ使える。', '■“ルミナスシャドー”このカードが連携攻撃された時、手札の《魔術師》１枚を捨ててよい。捨てたら、その連携攻撃を無効化する。', '『２回攻撃』'],
     acts: heartActs});
@@ -1153,11 +1157,12 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
 
   def('BT02/0035', {name: 'サイバー陰陽師 晴明', type: 'monster', size: 2, pow: 3000, crit: 1, def: 5000, attr: ['魔術師', '忍者'], world: 'カタナワールド',
     text: ['■【起動】“電子式神”ゲージ２を払ってよい。払ったら、君の手札１枚を裏向きにして、「サイズ１/攻撃力6000/防御力6000/打撃力２」のモンスターとして場に出す。'],
-    acts: (p, c) => p.gauge.length >= 2 && p.hand.length && AREAS.some(a => !p.field[a]) ? [{
-      label: '【起動】電子式神（ゲージ２・手札１枚をモンスターに）',
+    acts: (p, c) => p.gauge.length >= 2 && (!p.hand.length || AREAS.some(a => !p.field[a])) ? [{
+      label: aimed(p.hand.length, '【起動】電子式神（ゲージ２・手札１枚をモンスターに）'),
       declare: p => pick(p, '式神にする手札を選ぶ', p.hand),
       value: async (p, c, t) => {
-        if (!t || !areaOf(c)) return;
+        if (!areaOf(c)) return;
+        if (!t) { await pay(p, {gauge: 2}); return; }  // 手札がないので、ゲージ２を払うだけ
         const area = await ask(p, '電子式神を出すエリアを選ぶ', AREAS.filter(a => !p.field[a]).map(a => ({label: AN[a], value: a})));
         if (!area) return;
         await pay(p, {gauge: 2});
@@ -1362,8 +1367,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     text: ['■ターン終了時、このカードを破壊する。']});
   def('BT03/0095', {name: '跳躍忍者 猿飛', type: 'monster', size: 1, pow: 2000, crit: 1, def: 2000, attr: ['忍者'], world: 'カタナワールド',
     text: ['■【起動】ゲージ１を払い、このカードをドロップゾーンに置いてよい。そうしたら、場の魔法１枚をドロップゾーンに置く。'],
-    acts: (p, c) => p.gauge.length && [...setSpells(p), ...setSpells(foe(p))].length ? [{
-      label: '【起動】ゲージ１でこのカードを捨て、魔法を破壊',
+    acts: (p, c) => p.gauge.length ? [{
+      label: aimed(setSpells(p).length || setSpells(foe(p)).length, '【起動】ゲージ１でこのカードを捨て、魔法を破壊'),
       declare: p => pick(p, '破壊する魔法を選ぶ', [...setSpells(p), ...setSpells(foe(p))]),
       pay: async (p, c) => { if (!areaOf(c)) return false; await pay(p, {gauge: 1}); toDrop(c); },
       value: async (p, c, t) => { if (t) await destroy(t); }}] : []});
@@ -1733,8 +1738,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     play: p => { chargeTop(p, 1); heal(p, 1); }});
   def('BT04/0066', {name: 'ブラックドラゴン フンドゥラ', type: 'monster', size: 2, pow: 3000, crit: 2, def: 3000, attr: ['黒竜'], world: 'ダークネスドラゴンワールド',
     text: ['■【起動】ゲージ１を払い、場のこのカードを破壊する。そうしたら、相手の場のサイズ２以下のモンスター１枚を破壊する。'],
-    acts: (p, c) => p.gauge.length && monsters(foe(p)).some(x => sizeOf(x) <= 2) ? [{
-      label: '【起動】ゲージ１で自分を壊し、サイズ２以下を破壊',
+    acts: (p, c) => p.gauge.length ? [{
+      label: aimed(monsters(foe(p)).some(x => sizeOf(x) <= 2), '【起動】ゲージ１で自分を壊し、サイズ２以下を破壊'),
       declare: p => pick(p, '破壊する相手モンスターを選ぶ', monsters(foe(p)).filter(x => sizeOf(x) <= 2)),
       // 公式Q380：ゲージは【対抗】より前に払う。相手が先にこのカードを壊しても、払ったゲージは戻らない
       pay: async p => { await pay(p, {gauge: 1}); },
@@ -1918,11 +1923,13 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     text: ['■【起動】手札のこのカードを公開し、ゲージ１を払う。そうしたら、手札のこのカードを君の場の「竜の封印」のソウルに裏向きで入れる。'],
     handAct: {
       label: '【起動】竜の封印のソウルに入れる',
-      can: (p, c) => p.gauge.length >= 1 && p.sets.some(s => s.d.name === '竜の封印'),
+      can: p => p.gauge.length >= 1,
+      target: p => p.sets.some(s => s.d.name === '竜の封印'),
       pay: async (p, c) => { await pay(p, {gauge: 1}); remove(p.hand, c); },
       run: async (p, c) => {
         const s = p.sets.find(x => x.d.name === '竜の封印');
         if (s) { s.soul.push(c); log(`${c.d.name} を竜の封印のソウルに入れた`); }
+        else { c.known = true; p.hand.push(c); }  // 入れる先がないので、公開したまま手札に残る
       }}});
   def('BT04/0081', {name: 'ヴァイキングソード・ドラゴン', type: 'monster', size: 1, pow: 3000, crit: 2, def: 1000, attr: ['武装騎竜', '赤竜'], world: 'ドラゴンワールド', ignoreNoAttack: true,
     text: ['■このカードが場にいる時、君のモンスター全ては、「デイ・オブ・ザ・ドラゴン」の効果を受けない。']});
@@ -2085,8 +2092,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     cost: {gauge: 3, soul: {from: 'hand', max: 2, optional: true, filter: c => c.d.type === 'monster' && c.d.size === 3}},
     kw: ['移動', 'ソウルガード'], lifelink: 2,
     text: ['■【コールコスト】ゲージ３を払い、君の手札のサイズ３のモンスター２枚までをこのカードのソウルに入れる。', '■【起動】ゲージ１を払う。払ったら、相手の場の魔法かアイテム１枚を破壊する。', '『移動』『ソウルガード』『ライフリンク２』'],
-    acts: (p, c) => p.gauge.length >= 1 && [...setSpells(foe(p)), foe(p).field.item].filter(Boolean).length ? [{
-      label: '【起動】ゲージ１で相手の魔法かアイテムを破壊',
+    acts: (p, c) => p.gauge.length >= 1 ? [{
+      label: aimed(setSpells(foe(p)).length || foe(p).field.item, '【起動】ゲージ１で相手の魔法かアイテムを破壊'),
       declare: p => pick(p, '破壊する魔法かアイテムを選ぶ', [...setSpells(foe(p)), foe(p).field.item].filter(Boolean)),
       pay: p => pay(p, {gauge: 1}),
       value: async (p, c, t) => { if (t) await destroy(t); }}] : []});
@@ -2428,8 +2435,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     text: ['■【装備コスト】ゲージ１を払う。', '■攻撃以外の君が受けるダメージを１減らす。（『貫通』のダメージも減るぞ！）']});
   def('BT05/0101', {name: 'ドラゴウィザード ガン・アルキミヤ', type: 'monster', size: 2, pow: 3000, crit: 3, def: 2000, attr: ['魔術師'], world: 'マジックワールド',
     text: ['■【起動】“錬金銃アトモス”ゲージ４を払う。払ったら、相手の場のカード１枚を破壊する。'],
-    acts: (p, c) => p.gauge.length >= 4 && fieldCards(foe(p)).length ? [{
-      label: '【起動】ゲージ４で相手の場のカードを破壊',
+    acts: (p, c) => p.gauge.length >= 4 ? [{
+      label: aimed(fieldCards(foe(p)).length, '【起動】ゲージ４で相手の場のカードを破壊'),
       declare: p => pick(p, '破壊する相手の場のカードを選ぶ', fieldCards(foe(p))),
       pay: p => pay(p, {gauge: 4}),
       value: async (p, c, t) => { if (t) await destroy(t); }}] : []});
@@ -2572,13 +2579,12 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }});
   def('PP01/0011', {name: '骸装竜 メドロギラス', type: 'monster', size: 1, pow: 3000, crit: 2, def: 3000, attr: ['デュエルドラゴン'], world: 'デンジャーワールド',
     text: ['■【起動】ゲージ１を払う。払ったら、場のこのカードを君の場の他のモンスターのソウルに入れる。'],
-    acts: (p, c) => p.gauge.length >= 1 && monsters(p).some(x => x !== c) ? [{
-      label: '【起動】ゲージ１で他のモンスターのソウルに入る',
+    acts: (p, c) => p.gauge.length >= 1 ? [{
+      label: aimed(monsters(p).some(x => x !== c), '【起動】ゲージ１で他のモンスターのソウルに入る'),
       declare: p => pick(p, 'ソウルに入れるモンスターを選ぶ', monsters(p).filter(x => x !== c)),
       value: async (p, c, t) => {
-        if (!t) return;
         await pay(p, {gauge: 1});
-        if (!areaOf(c)) return;
+        if (!t || !areaOf(c)) return;
         toZone(c, t.soul);  // このカードの下にあったカードは、場を離れるのでドロップに置く
         log(`${c.d.name} を ${t.d.name} のソウルに入れた`);
       }}] : []});
@@ -3226,13 +3232,12 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       const t = await pick(p, '破壊する相手モンスターを選ぶ', monsters(foe(p)), true);
       if (t) await destroy(t);
     },
-    acts: (p, c) => c.soul.length >= 2 && monsters(foe(p)).length ? [{
-      label: '【起動】ソウル２枚で相手モンスターを破壊',
+    acts: (p, c) => c.soul.length >= 2 ? [{
+      label: aimed(monsters(foe(p)).length, '【起動】ソウル２枚で相手モンスターを破壊'),
       declare: p => pick(p, '破壊する相手モンスターを選ぶ', monsters(foe(p))),
       value: async (p, c, t) => {
-        if (!t) return;
         for (let k = 0; k < 2 && c.soul.length; k++) p.drop.push(c.soul.pop());
-        await destroy(t);
+        if (t) await destroy(t);
       }}] : []});
   def('CP01/0008', {name: '超武装騎竜 オーラソード・ドラゴン', type: 'monster', size: 3, pow: 6000, crit: 3, def: 6000, attr: ['武装騎竜', '金竜'], world: 'ドラゴンワールド',
     cost: {gauge: 3, soul: {from: 'hand', max: 1}}, kw: ['貫通', 'ソウルガード'], counterAct: true,
@@ -3270,10 +3275,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       }}] : []});
   def('CP01/0019', {name: '竜騎士 ワイアットアープ', type: 'monster', size: 2, pow: 4000, crit: 3, def: 3000, attr: ['竜騎士'], world: 'ドラゴンワールド',
     text: ['■【起動】“バントライン・スペシャル”このカードを【レスト】してよい。【レスト】したら、場の攻撃力4000以下のモンスター１枚を破壊する！'],
-    acts: (p, c) => !c.rest && allMonsters().some(x => val(x, 'pow') <= 4000) ? [{
-      label: '【起動】レストして攻撃力4000以下を破壊',
+    acts: (p, c) => !c.rest ? [{
+      label: aimed(allMonsters().some(x => val(x, 'pow') <= 4000), '【起動】レストして攻撃力4000以下を破壊'),
       declare: p => pick(p, '破壊するモンスターを選ぶ', allMonsters().filter(x => val(x, 'pow') <= 4000)),
-      value: async (p, c, t) => { if (!t || c.rest) return; c.rest = true; await destroy(t); }}] : []});
+      value: async (p, c, t) => { if (c.rest) return; c.rest = true; if (t) await destroy(t); }}] : []});
   def('CP01/0021', {name: 'ドラゴニック・フォーメーション', type: 'spell', counter: true, attr: ['ドラゴン', '移動'], world: 'ドラゴンワールド',
     text: ['■君が攻撃されているなら使える。', '■【対抗】君の場の《武装騎竜》のモンスター１枚をセンターに移動させ、その攻撃の対象をそのモンスターに変更する。'],
     can: p => foeAttacking(p) && monsters(p).some(x => isArmorD(x) && areaOf(x) !== 'center'),
@@ -3627,8 +3632,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     onHit: async p => { const g = foe(p).gauge.pop(); if (g) foe(p).drop.push(g); }});
   def('PR/0045', {name: '撃炎神 アゴスブルフ', type: 'monster', size: 2, pow: 6000, crit: 2, def: 5000, attr: ['ドラゴンロード', '火'], world: 'エンシェントワールド', lifelink: 1, counterAct: true,
     text: ['■【対抗】【起動】場のこのカードをドロップゾーンに置いてよい。置いたら、場のサイズ１以下のモンスター１枚を破壊する。', '『ライフリンク１』'],
-    acts: (p, c) => allMonsters().some(x => sizeOf(x) <= 1) ? [{
-      label: '【対抗】【起動】このカードをドロップしてサイズ1以下を破壊',
+    acts: (p, c) => areaOf(c) ? [{
+      label: aimed(allMonsters().some(x => sizeOf(x) <= 1), '【対抗】【起動】このカードをドロップしてサイズ1以下を破壊'),
       declare: p => pick(p, '破壊するサイズ１以下のモンスターを選ぶ', allMonsters().filter(x => sizeOf(x) <= 1)),
       value: async (p, c, t) => { toDrop(c); if (t) await destroy(t); }}] : []});
   def('PR/0047', {name: 'マスター・スケルトン', type: 'monster', size: 3, pow: 8000, crit: 3, def: 5000, attr: ['Dエネミー', 'アンデッド'], world: 'ダンジョンワールド',
@@ -3720,10 +3725,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     onEnter: async p => { if (p.life <= 4) draw(p, 1); }});
   def('PR/0074', {name: 'ハイディングソード・ドラゴン', type: 'monster', size: 1, pow: 4000, crit: 1, def: 3000, attr: ['武装騎竜', '赤竜'], world: 'ドラゴンワールド',
     text: ['■【起動】このカードを【レスト】する。【レスト】したら、相手の場のサイズ１以下のモンスター１枚を破壊する。'],
-    acts: (p, c) => !c.rest && monsters(foe(p)).some(x => sizeOf(x) <= 1) ? [{
-      label: '【起動】レストしてサイズ1以下を破壊',
+    acts: (p, c) => !c.rest ? [{
+      label: aimed(monsters(foe(p)).some(x => sizeOf(x) <= 1), '【起動】レストしてサイズ1以下を破壊'),
       declare: p => pick(p, '破壊するサイズ１以下のモンスターを選ぶ', monsters(foe(p)).filter(x => sizeOf(x) <= 1)),
-      value: async (p, c, t) => { if (!t || c.rest) return; c.rest = true; await destroy(t); }}] : []});
+      value: async (p, c, t) => { if (c.rest) return; c.rest = true; if (t) await destroy(t); }}] : []});
   def('PR/0075', {name: 'アーマナイト・ハティー', type: 'monster', size: 1, pow: 2000, crit: 2, def: 2000, attr: ['アーマナイト'], world: 'デンジャーワールド', noMoveFoe: true,
     text: ['■相手の場のカードは連携攻撃できない。']});
   def('PR/0076', {name: 'この一撃に、世界の運命をかけて！', type: 'impact', attr: ['冒険者'], world: 'ダンジョンワールド', cost: {gauge: 4},
@@ -3772,8 +3777,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   def('PR/0087', {name: '太陽と死の神 ブラッディ・キング', type: 'monster', size: 3, pow: 8000, crit: 3, def: 7000, attr: ['アースガルド', '星', '死'], world: 'レジェンドワールド',
     cost: {gauge: 2, soul: {from: 'deckTop', max: 1}}, kw: ['ソウルガード'],
     text: ['■【コールコスト】ゲージ２を払い、君のデッキの上から１枚をこのカードのソウルに入れる。', '■【起動】手札１枚を捨てる。捨てたら、相手の場のサイズ２以下のモンスター１枚を破壊する！', '『ソウルガード』'],
-    acts: (p, c) => p.hand.length && monsters(foe(p)).some(x => sizeOf(x) <= 2) ? [{
-      label: '【起動】手札を捨ててサイズ2以下を破壊',
+    acts: (p, c) => p.hand.length ? [{
+      label: aimed(monsters(foe(p)).some(x => sizeOf(x) <= 2), '【起動】手札を捨ててサイズ2以下を破壊'),
       declare: async p => {
         const d = await pick(p, '捨てる手札を選ぶ', p.hand);
         if (!d) return null;
@@ -4010,8 +4015,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     text: ['■相手のカードが攻撃した時、その対象をこのモンスターに変更する。', '『ライフリンク２』（このカードが場から離れた時、君はライフリンクの数値分のダメージを受ける）']});
   def('PR/0155', {name: '女王 カシオペア', type: 'monster', size: 1, pow: 2000, crit: 2, def: 2000, attr: ['オリンピア', '星'], world: 'レジェンドワールド',
     text: ['■【起動】“プレアデスの右手”ゲージ２を払い、このカードをドロップゾーンに置く。そうしたら、君のドロップゾーンのサイズ２以下の《星》２枚までを【コールコスト】を払ってコールする。「プレアデスの右手」は１ターンに１回だけ使える。'],
-    acts: (p, c) => p.used[c.uid] !== G.turnNo && p.gauge.length >= 2 && p.drop.some(x => x.d.type === 'monster' && isStar(x) && sizeOf(x) <= 2) ? [{
-      label: '【起動】ゲージ２で《星》を2枚までコール',
+    acts: (p, c) => p.used[c.uid] !== G.turnNo && p.gauge.length >= 2 ? [{
+      label: aimed(p.drop.some(x => x.d.type === 'monster' && isStar(x) && sizeOf(x) <= 2), '【起動】ゲージ２で《星》を2枚までコール'),
       // 公式Q636：対象は使用宣言時に選ぶ。解決時に自分がドロップに置かれても、その自分は選べない
       declare: async (p, c) => {
         const out = [];
@@ -4033,13 +4038,13 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       }}] : []});
   def('PR/0156', {name: 'RD メタモルエフェクト', type: 'monster', size: 1, pow: 4000, crit: 2, def: 2000, attr: ['ヒーロー'], world: 'ヒーローワールド',
     text: ['■【起動】ゲージ１を払う。払ったら、君のデッキからモンスター１枚までをドロップゾーンに置き、デッキをシャッフルする。そのターン中、場のこのカードはドロップゾーンに置いたカードと同じカード名としても扱う。この能力は１ターンに１回だけ使える。'],
-    acts: (p, c) => p.used[c.uid] !== G.turnNo && p.gauge.length && p.deck.some(x => x.d.type === 'monster') ? [{
-      label: '【起動】ゲージ１でデッキのモンスターを落として名前を借りる',
+    acts: (p, c) => p.used[c.uid] !== G.turnNo && p.gauge.length ? [{
+      label: aimed(p.deck.some(x => x.d.type === 'monster'), '【起動】ゲージ１でデッキのモンスターを落として名前を借りる'),
       declare: p => pick(p, 'ドロップに置くモンスターを選ぶ', p.deck.filter(x => x.d.type === 'monster')),
       pay: p => pay(p, {gauge: 1}),
       value: async (p, c, t) => {
-        if (!t) return;
         p.used[c.uid] = G.turnNo;
+        if (!t) { shuffle(p.deck); return; }
         remove(p.deck, t); p.drop.push(t); shuffle(p.deck);
         c.originalName = c.d.name; c.d = {...c.d, name: t.d.name}; c.aliasUntil = G.turnNo;
         log(`${c.originalName} は ${t.d.name} としても扱う`);
@@ -4089,10 +4094,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     text: ['■【コールコスト】ゲージ１を払う。', '■相手のカードが攻撃した時、その対象をこのモンスターに変更する。', '■君と相手の場にモンスター１枚ずつがいるなら、このカードの攻撃力＋2000、防御力＋2000し、このカードは効果で破壊されない。', '『ライフリンク２』']});
   def('PR/0169', {name: 'アーマナイト・ベヒーモス', type: 'monster', size: 2, pow: 6000, crit: 2, def: 4000, attr: ['アーマナイト'], world: 'デンジャーワールド',
     text: ['【起動】このカードを【レスト】してよい。【レスト】したら、相手の場のサイズ２以下のモンスター１枚を破壊する。'],
-    acts: (p, c) => !c.rest && monsters(foe(p)).some(x => sizeOf(x) <= 2) ? [{
-      label: '【起動】レストしてサイズ2以下を破壊',
+    acts: (p, c) => !c.rest ? [{
+      label: aimed(monsters(foe(p)).some(x => sizeOf(x) <= 2), '【起動】レストしてサイズ2以下を破壊'),
       declare: p => pick(p, '破壊するサイズ２以下のモンスターを選ぶ', monsters(foe(p)).filter(x => sizeOf(x) <= 2)),
-      value: async (p, c, t) => { if (!t || c.rest) return; c.rest = true; await destroy(t); }}] : []});
+      value: async (p, c, t) => { if (c.rest) return; c.rest = true; if (t) await destroy(t); }}] : []});
 
   // 迅雷騎士団（ドラゴンワールド）
   W = 'ドラゴンワールド';
@@ -4293,10 +4298,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }});
   def('EB01/0022', {name: '嵐竜王 サンダートルネード', type: 'monster', size: 2, pow: 5000, crit: 2, def: 5000, attr: ['ドラゴンロード', '風'], lifelink: 1,
     text: ['■【起動】“魔風撃” 君の場にサイズ３のモンスターがいるなら、手札のこのカードを捨て、ゲージ１を払ってよい。そうしたら、場のアイテムか魔法１枚を破壊する。', '『ライフリンク１』'],
-    handAct: {label: '【起動】魔風撃（捨ててアイテムか魔法を破壊）', can: p => size3(p) && p.gauge.length >= 1 && allField().some(x => x.d.type !== 'monster'), recheckSize3: true,
+    handAct: {label: '【起動】魔風撃（捨ててアイテムか魔法を破壊）', can: p => size3(p) && p.gauge.length >= 1, target: () => allField().some(x => x.d.type !== 'monster'), recheckSize3: true,
       pay: async (p, c) => { remove(p.hand, c); p.drop.push(c); await pay(p, {gauge: 1}); },
       declare: p => pick(p, '破壊するアイテムか魔法を選ぶ', allField().filter(x => x.d.type !== 'monster')),
-      run: async (p, c, t) => { log('魔風撃！'); await destroy(t); }}});
+      run: async (p, c, t) => { log('魔風撃！'); if (t) await destroy(t); }}});
   def('EB01/0038', {name: '氷竜王 グラキエス', type: 'monster', size: 2, pow: 3000, crit: 3, def: 4000, attr: ['ドラゴンロード', '水'], lifelink: 1,
     text: ['■【対抗】【起動】“氷結弾”相手のターンの攻撃中、君の場にサイズ３のモンスターがいるなら、手札のこのカードを捨て、ライフ１を払ってよい。そうしたら、その攻撃を無効化する。', '『ライフリンク１』'],
     handCounter: {label: '氷結弾（捨てて攻撃を無効化）', can: p => foeAttacking(p) && size3(p) && p.life > 1, recheckSize3: true,
@@ -4761,11 +4766,12 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     text: ['『移動』（お互いのアタックフェイズ開始時に、場のこのカードを空いている別のエリアに置いてよい）']});
   def('PR/0129', {name: 'SDドラム', type: 'monster', size: 1, pow: 2000, crit: 1, def: 2000, attr: ['武装騎竜', '赤竜'],
     text: ['■【起動】ゲージ１を払う。払ったら、君のドロップゾーンのカード名に「ドラム」を含むモンスター１枚を、【コールコスト】を払って、このモンスターの上に重ねてコールする。'],
-    acts: (p, c) => p.gauge.length >= 1 && p.drop.some(t => isDrum(t) && canPay(p, sdCost(t))) ? [{
-      label: '【起動】ドロップの「ドラム」を重ねてコール',
+    acts: (p, c) => p.gauge.length >= 1 ? [{
+      label: aimed(p.drop.some(t => isDrum(t) && canPay(p, sdCost(t))), '【起動】ドロップの「ドラム」を重ねてコール'),
       declare: p => pick(p, '重ねてコールする「ドラム」を選ぶ', p.drop.filter(x => isDrum(x) && canPay(p, sdCost(x)))),
       value: async (p, c, t) => {
-        if (!t || !p.drop.includes(t)) return;  // 【対抗】でドロップを離れていたら不発
+        if (!t) { await pay(p, {gauge: 1}); return; }  // コールできる「ドラム」がないので、ゲージ１を払うだけ
+        if (!p.drop.includes(t)) return;  // 【対抗】でドロップを離れていたら不発
         if (!canPay(p, sdCost(t))) { log('コストが足りない'); return; }
         const area = areaOf(c); if (!area) return;
         await pay(p, sdCost(t));
@@ -5102,8 +5108,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   def('CP01/0010', {name: 'ジャックナイフ “サンダーストーム”', type: 'monster', size: 2, pow: 6000, crit: 3, def: 6000, attr: ['武装騎竜', '緑竜'],
     stackOn: 'ジャックナイフ', kw: ['ソウルガード'], cost: {gauge: 1},
     text: ['■【コールコスト】ゲージ１を払い、このカードを君の場のカード名に「ジャックナイフ」を含むモンスター１枚の上に重ねる。', '■【起動】“サンダーレイド”このカードがレフトかライトにいるなら、ライフ２を払ってよい。払ったら、相手の場のモンスター１枚を破壊する！', '『ソウルガード』'],
-    acts: (p, c) => (areaOf(c) === 'left' || areaOf(c) === 'right') && p.life >= 1 && monsters(foe(p)).length ? [{
-      label: '【起動】サンダーレイド（ライフ２で相手モンスターを破壊）',
+    acts: (p, c) => (areaOf(c) === 'left' || areaOf(c) === 'right') && p.life >= 1 ? [{
+      label: aimed(monsters(foe(p)).length, '【起動】サンダーレイド（ライフ２で相手モンスターを破壊）'),
       declare: p => pick(p, '破壊する相手のモンスターを選ぶ', monsters(foe(p))),
       pay: async p => {
         const yes = await ask(p, 'サンダーレイド：ライフ２を払いますか？', [{label: '払う', value: true}, {label: '払わない', value: false}]);
@@ -6878,7 +6884,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       if (d.type === 'monster' && (d.transform || d.ride) && canPay(p, d.ride ? d.rideCost : d.transformCost, c))
         o.push({label: `『${d.ride ? '搭乗' : '変身'}』`, value: () => transformCard(p, c)});
       if (d.type === 'spell' && !d.onlyFromSoul && canUse(p, c)) o.push({label: 'キャスト', value: () => useCard(p, c)});
-      if (d.handAct && d.handAct.can(p, c)) o.push({label: d.handAct.label, value: () => useAbility(p, c, d.handAct)});
+      if (d.handAct && d.handAct.can(p, c)) o.push({label: aimed(!d.handAct.target || d.handAct.target(p, c), d.handAct.label), value: () => useAbility(p, c, d.handAct)});
     } else if (G.phase === 'attack' || G.phase === 'final') {
       if ((d.counter || (d.type === 'impact' && G.phase === 'final')) && !d.onlyFromSoul && canUse(p, c)) o.push({label: 'キャスト', value: () => useCard(p, c)});
     }
