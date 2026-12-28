@@ -606,6 +606,22 @@ body.log-open #side-panel { transform: none; }
 .prompt-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .prompt-buttons button { flex: 1 1 auto; min-width: 96px; }
 
+/* 場のカードをタップして選ぶ質問：帯を1行にして、相手の場を隠さない */
+#prompt-bar.slim { display: none; align-items: center; gap: 10px; padding: 6px 12px; }
+#prompt-bar.slim.active { display: flex; }
+.slim .prompt-title { flex: 1; margin: 0; }
+.slim .prompt-buttons:empty { display: none; }
+.slim .prompt-buttons button { min-height: 30px; min-width: 0; padding: 2px 12px; font-size: 13px; }
+.prompt-hint { display: inline-block; margin-left: 10px; font-size: 13px; color: var(--cyan); }
+/* 場にないカード（ドロップ・デッキ・ソウルなど）から選ぶときは、帯の中に横1列で並べる。多いときは横に送る */
+.prompt-cards { --cw: 76px; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cw), 1fr)); gap: 10px 8px; justify-items: center; max-height: 64vh; max-height: 64dvh; overflow-y: auto; overscroll-behavior: contain; padding: 4px; margin-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.prompt-pick { width: var(--cw); min-width: 0; }
+.prompt-pick > span { display: block; margin-top: 5px; font-size: 11px; line-height: 1.25; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+@media (min-width: 900px) and (min-height: 600px) { .prompt-cards { --cw: 104px; } .prompt-pick > span { font-size: 13px; } }
+.prompt-cards + .prompt-buttons:empty { display: none; }
+/* 盤面をタップして選ぶあいだは、真ん中の演出と攻撃の矢印をどける（使っているカードは処理中の置き場に残る） */
+body.board-pick :is(#cast-layer, #attack-arrows) { visibility: hidden; }
+
 /* 対抗を決める質問：帯の横に「盤面を見る」「手札を広げる」を置く */
 .prompt-head { display: flex; gap: 8px; align-items: flex-start; }
 .prompt-head .prompt-title { flex: 1; }
@@ -773,6 +789,7 @@ body.peeking #cast-layer { opacity: 0.12; }
 body:has(#prompt.active) #zoom { z-index: 5100; }
 #zoom .zoom-box { pointer-events: auto; max-height: calc(100dvh - 12px); }
 body.zooming #my-hand { z-index: 4300; }
+body.zooming.board-pick #my-hand { z-index: 100; }  /* 選ぶカードを確かめているあいだは、下のボタンに手札を重ねない */
 .zoom-box {
     background: #1e1e24;
     border: 3px solid #ffd400;

@@ -146,16 +146,41 @@ const areaKey = (owner, area) => `a${owner}:${area}`;
 const gaugeKey = (owner, k) => `g${owner}:${k}`;  // ゲージは裏向きなので、上から何枚目かで選ぶ
 function buildTargets() {
     T = new Map();
+    if (S.prompt && S.prompt.cards && !REVIEW_URL) S.prompt.cards.forEach((c, i) => c && T.set(`u${c.uid}`, i));
     if (S.prompt && S.prompt.targets) S.prompt.targets.forEach((t, i) => t && T.set(t.uid != null ? `u${t.uid}` : t.gauge != null ? gaugeKey(t.owner, t.gauge) : areaKey(t.owner, t.area), i));
+}
+
+// 画面に見えていて、タップして選べるカード（場のカードと自分の手札）の uid
+function shownUids() {
+    const mine = S.players[S.me];
+    return new Set([...S.players.flatMap(p => [...Object.values(p.field), ...p.sets]), ...((mine && mine.hand) || [])].filter(Boolean).map(c => c.uid));
+}
+// いまの質問で、カード c を選ぶ選択肢の番号（同じカードに能力が2つあるときは2つ）
+function optionsOf(c) {
+    const pr = S.prompt;
+    if (REVIEW_URL || peeking || !pr || !pr.targets || c.uid == null) return [];
+    return pr.labels.map((l, i) => i).filter(i => (pr.targets[i] && pr.targets[i].uid === c.uid) || (pr.cards && pr.cards[i] && pr.cards[i].uid === c.uid));
+}
+// 選ぶボタンの文字。カードを選ぶだけなら「これを選ぶ」、能力や移動先を選ぶならその名前
+function pickLabel(c, i) {
+    const l = S.prompt.labels[i], rest = l.startsWith(c.name) ? l.slice(c.name.length) : '';
+    if (/^(：| を)/.test(rest)) return rest.replace(/^(：| を)/, '');
+    return !l.includes(c.name) || /《.*》.*(装備|使う)/.test(l) ? l : 'これを選ぶ';
+}
+// カードや置き場をタップして選ぶ質問か。このあいだは、真ん中の演出（使ったカード・効果文・対決）と攻撃の矢印をどけて盤面を見せる
+function boardPick(pr) {
+    if (REVIEW_URL || !pr || !pr.targets) return false;
+    const seen = shownUids();
+    return !!pr.cards || pr.targets.some(t => t && (t.area != null || seen.has(t.uid)));
 }
 
 // ===== カード =====
 // showKw: 場に置いたカードは、『貫通』などのキーワード能力を数値の上に出す
-function cardEl(c, {onTap, noZoom, showKw} = {}) {
+function cardEl(c, {onTap, noZoom, showKw, noPick} = {}) {
     const e = document.createElement('div');
     // 選んでいるカード（攻撃に選んだカード、いま選択肢を出しているカード）は3DS版と同じく黄色い枠で光らせる
     const picked = c.uid != null && (S.sel.includes(c.uid) || (S.prompt && S.prompt.card && S.prompt.card.uid === c.uid));
-    const targetable = c.uid != null && T.has(`u${c.uid}`) && !peeking;
+    const targetable = !noPick && c.uid != null && T.has(`u${c.uid}`) && !peeking;
     e.className = `card ${c.type}${c.rest ? ' rested' : ''}${picked ? ' selected' : ''}${targetable ? ' targetable' : ''}`;
     if (c.uid != null) e.dataset.uid = c.uid;  // カードの動き（moves）で、描き直す前と後の同じカードを見つけるため
     const img = document.createElement('img');
@@ -226,7 +251,8 @@ function cardEl(c, {onTap, noZoom, showKw} = {}) {
     e.onclick = () => {
         showPreview(c);
         if (REVIEW_URL) { if (!noZoom) openZoom(c); return; }
-        if (targetable) answer(T.get(`u${c.uid}`));
+        // カードを選ぶ質問では、アップで効果やソウルを確かめてから「これを選ぶ」で決める
+        if (targetable) openZoom(c);
         else if (noZoom) { if (onTap) onTap(c); }
         else { openZoom(c); if (onTap) switchTo(c, onTap); }
     };
@@ -296,7 +322,8 @@ function showGaugePop(pr) {
     head.className = 'gauge-pop-head';
     const title = document.createElement('span');
     title.className = 'gauge-pop-title';
-    title.textContent = '使うゲージを決めよう！';
+    // 払うとき以外（相手のゲージを落とす、手札に加えるなど）は、何を選ぶのかをそのまま出す
+    title.textContent = /^使うゲージ/.test(pr.title || '') ? '使うゲージを決めよう！' : pr.title;
     const leftEl = document.createElement('span');
     leftEl.className = 'gauge-pop-left';
     leftEl.innerHTML = `あと <b>${left}</b> 枚`;
@@ -506,7 +533,7 @@ function side(p, el, mine) {
         gauge: tile('gauge', 'ゲージ', [gaugeStack(p.gauge, p.i), counter(p.gauge)]),
         deck: tile('deck deck-style', 'デッキ', [p.deck ? backEl() : '', counter(p.deck)].filter(Boolean)),
         // 一番上のカードはタイルの飾り。タップはドロップ一覧を開くだけにして、カードのアップは出さない
-        drop: tile('drop', 'ドロップ', [p.drop.length ? cardEl(p.drop[p.drop.length - 1], {noZoom: true}) : '', counter(p.drop.length)].filter(Boolean)),
+        drop: tile('drop', 'ドロップ', [p.drop.length ? cardEl(p.drop[p.drop.length - 1], {noZoom: true, noPick: true}) : '', counter(p.drop.length)].filter(Boolean)),
         life: tile(`life ${p.i === 0 ? 'P1-theme' : 'P2-theme'}`, `${p.name} ライフ`, lifeBox),
         pending: tile('pending-tile', '', pendingRow(p)),
     };
@@ -690,7 +717,6 @@ function showPrompt(pr) {
     soulListOpen = false;   // 新しい質問が来たら、ソウル一覧は閉じている
     if (peeking) setPeeking(false);  // 新しい質問が来たら、まず帯を出して選択肢を見せる
     bar.dataset.id = pr.id;
-    if (pr.cards && pr.cards.some(Boolean)) return showCardChoice(pr);
     bar.innerHTML = '';
     const pickingDeck = /デッキを選ぶ/.test(pr.title || '') && !REVIEW_URL;
     bar.classList.toggle('deck-pick', pickingDeck);
@@ -701,7 +727,30 @@ function showPrompt(pr) {
     const box = document.createElement('div');
     box.className = `prompt-buttons${pr.title === 'ジャンケン' ? ' janken' : ''}`;
     // ゲージを選ぶ質問は、場のゲージをタップして選ぶ。ボタンは「キャンセル」だけにする
-    const onField = i => pr.targets[i] && pr.targets[i].gauge != null;
+    // 場・手札のカードを選ぶ質問も同じで、カードをタップして選ぶ。場にないカード（ドロップ・デッキ・ソウルなど）は帯の中に並べる
+    const shown = REVIEW_URL ? new Set() : shownUids(), cards = (!REVIEW_URL && pr.cards) || [];
+    const tapBoard = pr.targets.some(t => t && shown.has(t.uid)), inBar = cards.filter(Boolean);
+    bar.classList.toggle('slim', tapBoard && !inBar.length);
+    if (tapBoard || inBar.length) {
+        const hint = document.createElement('span');
+        hint.className = 'prompt-hint';
+        hint.textContent = tapBoard ? '光っているカードをタップ' : 'カードをタップ';
+        title.append(hint);
+    }
+    const strip = document.createElement('div');
+    strip.className = 'prompt-cards';
+    const drawn = new Set();   // 同じカードに選択肢が2つあっても、並べるのは1枚
+    for (const c of inBar) if (!drawn.has(c.uid)) {
+        drawn.add(c.uid);
+        // 絵だけだと小さい画面で探しにくいので、下にカード名も出す（名前を押しても開く）
+        const box = document.createElement('div'), pic = cardEl(c), name = document.createElement('span');
+        box.className = 'prompt-pick';
+        name.textContent = c.name;
+        name.onclick = () => pic.click();
+        box.append(pic, name);
+        strip.append(box);
+    }
+    const onField = i => cards[i] || (pr.targets[i] && (pr.targets[i].gauge != null || shown.has(pr.targets[i].uid)));
     pr.labels.forEach((l, i) => {
         if (onField(i)) return;
         const b = document.createElement('button');
@@ -731,18 +780,18 @@ function showPrompt(pr) {
         };
         box.append(b);
     });
-    // 対抗を決める質問には、演出と帯をどけて盤面を見るボタンと、手札を広げるボタンを添える
-    if (/対抗/.test(pr.title)) {
+    // 帯が盤面にかかる質問には、演出と帯をどけて盤面を見るボタンを添える。対抗を決める質問には、手札を広げるボタンも添える
+    if (!bar.classList.contains('slim') && !REVIEW_URL && S.phase !== 'deck' && pr.title !== 'ジャンケン') {
         const tools = document.createElement('div');
         tools.className = 'prompt-tools';
         const look = document.createElement('button');
         look.textContent = '盤面を見る';
         look.onclick = () => setPeeking(true);
-        tools.append(look, handToggle());
+        tools.append(look, ...(/対抗/.test(pr.title) ? [handToggle()] : []));
         const head = document.createElement('div');
         head.className = 'prompt-head';
         head.append(title, tools);
-        bar.append(head, box);
+        bar.append(head, ...(inBar.length ? [strip] : []), box);
     } else bar.append(title, box);
     bar.classList.add('active');
     if (pr.card) showPreview(pr.card);
@@ -751,7 +800,7 @@ function showPrompt(pr) {
 // カードの選択肢（コール・キャスト・チャージなど）は、アップにしたカードの下に並べる。取り消しは「戻る」と表示する
 let zoomCard = null;
 let soulListOpen = false;   // ソウル一覧を出している間は、質問のカードのアップを閉じておく
-const zoomPrompt = () => !REVIEW_URL && S.prompt && S.prompt.card && !S.prompt.targets.some(Boolean) ? S.prompt : null;
+const zoomPrompt = () => !REVIEW_URL && S.prompt && S.prompt.card && !S.prompt.cards && !S.prompt.targets.some(Boolean) ? S.prompt : null;
 function openZoom(c) { zoomCard = c; $('zoom').dataset.key = ''; renderZoom(); }
 function closeZoom() { zoomCard = null; renderZoom(); }
 // 質問で送られてくるカードにはソウルの中身が付いていない。盤面の同じカード（uid）から中身を借りる
@@ -768,11 +817,12 @@ function withSoul(c) {    if (!c || c.soulViews || !c.soul) return c;
 function renderZoom() {
     const box = $('zoom'), pr = soulListOpen ? null : zoomPrompt(), c = withSoul(pr ? pr.card : zoomCard);
     if (!c) { box.classList.remove('active'); box.dataset.key = ''; document.body.classList.remove('zooming'); return; }
-    const key = pr ? `p${pr.id}` : `c${c.uid}:${c.id}`;
+    const picks = pr ? [] : optionsOf(c);   // カードを選ぶ質問で、選べるカードを開いている
+    const key = pr ? `p${pr.id}` : `c${c.uid}:${c.id}${picks.length ? `:${S.prompt.id}` : ''}`;
     if (box.dataset.key === key) return;
     box.dataset.key = key;
     $('zoom-card').innerHTML = detailHTML(c);
-    $('zoom-title').textContent = pr ? pr.title : '';
+    $('zoom-title').textContent = pr ? pr.title : picks.length ? S.prompt.title : '';
     const btns = $('zoom-buttons');
     btns.innerHTML = '';
     const add = (text, cls, fn) => { const b = document.createElement('button'); b.textContent = text; b.className = cls; b.onclick = fn; btns.append(b); };
@@ -804,7 +854,11 @@ function renderZoom() {
         });
         add('戻る', '', closeZoom);
     }
-    else { add('戻る', '', closeZoom); addSoul(); }
+    else {
+        for (const i of picks) add(pickLabel(c, i), 'primary', () => { closeZoom(); answer(i); });
+        add('戻る', '', closeZoom);
+        addSoul();
+    }
     box.classList.add('active');
     document.body.classList.add('zooming');
 }
@@ -838,6 +892,7 @@ function showLocalConfirm() {
     const bar = $('prompt-bar'), lc = localConfirm;
     if (bar.dataset.id === 'local:' + lc.title) return;
     bar.dataset.id = 'local:' + lc.title;
+    bar.classList.remove('slim');
     bar.innerHTML = '';
     const title = document.createElement('div');
     title.className = 'prompt-title';
@@ -861,23 +916,6 @@ function showLocalConfirm() {
     bar.classList.add('active');
 }
 
-// 場にないカード（ソウルなど）から選ぶ質問は、カードを並べてタップで選ばせる。カードのない選択肢はボタンにする
-function showCardChoice(pr) {
-    $('prompt-title').textContent = pr.title;
-    $('prompt-card').innerHTML = '';
-    const box = $('prompt-buttons');
-    box.innerHTML = '';
-    const grid = document.createElement('div');
-    grid.className = 'list-grid';
-    const pickIt = i => { $('prompt').classList.remove('active'); answer(i); };
-    pr.labels.forEach((l, i) => {
-        const c = pr.cards[i];
-        if (c) grid.append(cardEl(c, {onTap: () => pickIt(i), noZoom: true}));
-        else { const b = document.createElement('button'); b.textContent = l; b.onclick = () => pickIt(i); box.append(b); }
-    });
-    box.prepend(grid);
-    $('prompt').classList.add('active');
-}
 function hidePrompt() { const bar = $('prompt-bar'); bar.classList.remove('active'); bar.dataset.id = ''; }
 function showList(title, cards, back) {
     const promptEl = $('prompt');
@@ -1477,12 +1515,12 @@ function render() {
     }
     // 「新しいゲーム」はめったに使わず押し間違えると困るので、ログと一緒に「メニュー」の引き出しに入れる
     btn('メニュー', e => { document.body.classList.toggle('log-open'); e.currentTarget.classList.toggle('on'); }, document.body.classList.contains('log-open') ? 'on' : '');
-    // 盤面を見ている間は、ヘッダーの右端に「対抗の確認に戻る」アイコンを出す（盤面に重ねない）
+    // 盤面を見ている間は、ヘッダーの右端に「選ぶ画面に戻る」アイコンを出す（盤面に重ねない）
     if (peeking) {
         const b = document.createElement('button');
         b.className = 'peek-back';
-        b.title = '対抗の確認に戻る';
-        b.setAttribute('aria-label', '対抗の確認に戻る');
+        b.title = '選ぶ画面に戻る';
+        b.setAttribute('aria-label', '選ぶ画面に戻る');
         b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.6 12s3.4-6 9.4-6 9.4 6 9.4 6-3.4 6-9.4 6S2.6 12 2.6 12Z"/><circle cx="12" cy="12" r="2.7"/><path d="M4.3 4.5l15.4 15"/></svg>';
         b.onclick = () => setPeeking(false);
         btns.append(b);
@@ -1498,6 +1536,7 @@ function render() {
 
 
     buildTargets();
+    document.body.classList.toggle('board-pick', !peeking && boardPick(S.prompt));
     hidePreview();  // 描き直すとマウスを乗せていたカードが消え、離れたことが伝わらないため
     fieldNow.clear();
     side(op, $('top'), false);
@@ -1572,6 +1611,10 @@ document.addEventListener('keydown', e => {
     }
     if (/^[1-9]$/.test(e.key)) {
         const idx = +e.key - 1;
+        // カードを選ぶ質問では、選択肢の順番のカードを開く（Enter で決まる）
+        const pr = !zoomActive && barActive && S.prompt, card = pr && !peeking && ((pr.cards && pr.cards[idx]) || (pr.targets && pr.targets[idx]));
+        const target = card && card.uid != null && document.querySelector(`:is(.player-field, #my-hand, #prompt-bar) .card.targetable[data-uid="${card.uid}"]`);
+        if (target) { e.preventDefault(); target.click(); return; }
         const list = zoomActive ? document.querySelectorAll('#zoom-buttons button')
             : barActive ? document.querySelectorAll('#prompt-bar .prompt-buttons button') : [];
         if (list[idx] && !list[idx].disabled) { e.preventDefault(); list[idx].click(); }

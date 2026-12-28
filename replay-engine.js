@@ -966,7 +966,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     declare: async p => {
       const o = foe(p), t = o.field.center;
       const free = ['left', 'right'].filter(a => !o.field[a]);
-      const a = free.length === 1 ? free[0] : await ask(p, 'どちらに移動させる？', free.map(x => ({label: AN[x], value: x})));
+      const a = free.length === 1 ? free[0] : await ask(p, 'どちらに移動させる？', free.map(x => ({label: AN[x], value: x, target: {area: x, owner: o.i}})));
       return { t, a };
     },
     play: async (p, c, sel) => {
@@ -1163,7 +1163,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       value: async (p, c, t) => {
         if (!areaOf(c)) return;
         if (!t) { await pay(p, {gauge: 2}); return; }  // 手札がないので、ゲージ２を払うだけ
-        const area = await ask(p, '電子式神を出すエリアを選ぶ', AREAS.filter(a => !p.field[a]).map(a => ({label: AN[a], value: a})));
+        const area = await ask(p, '電子式神を出すエリアを選ぶ', AREAS.filter(a => !p.field[a]).map(a => ({label: AN[a], value: a, target: {area: a, owner: p.i}})));
         if (!area) return;
         await pay(p, {gauge: 2});
         remove(p.hand, t);
@@ -3598,7 +3598,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     can: p => G.phase === 'final' && p.life <= 5 && !p.field.center && !!foe(p).field.center,
     play: async p => {
       const o = foe(p), t = o.field.center; if (!t) return;
-      const a = await ask(p, 'どちらへ動かす？', [{label: 'レフト', value: 'left'}, {label: 'ライト', value: 'right'}]);
+      const a = await ask(p, 'どちらへ動かす？', ['left', 'right'].map(x => ({label: AN[x], value: x, target: {area: x, owner: o.i}})));
       if (o.field[a]) toDrop(o.field[a]);
       o.field.center = null; o.field[a] = t;
       await damage(o, 3);
@@ -4753,7 +4753,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     text: ['■【コールコスト】ゲージ１を払い、このカードを君の場のカード名に「ドラム」を含むモンスターの上に重ねる。', '■【起動】このカードを君の場の空いているエリアに置く。この能力は１ターンに１回だけ使える。', '『移動』『貫通』『ソウルガード』'],
     acts: (p, c) => p.used[c.uid] !== G.turnNo && AREAS.some(a => !p.field[a]) ? [{
       label: '【起動】空いているエリアへ置く',
-      declare: p => ask(p, '置くエリアを選ぶ', AREAS.filter(a => !p.field[a]).map(x => ({label: AN[x], value: x}))),
+      declare: p => ask(p, '置くエリアを選ぶ', AREAS.filter(a => !p.field[a]).map(x => ({label: AN[x], value: x, target: {area: x, owner: p.i}}))),
       value: async (p, c, a) => {
         if (!a) return;
         const from = areaOf(c); if (!from) return;
@@ -5593,14 +5593,19 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       const declaring = G.declaring && G.declaring.owner === p.i ? G.declaring : null;
       const shown = card || declaring;
       pending[p.i] = {id: ++promptSeq, title, labels: opts.map(o => o.label), targets: opts.map(o => o.target || null),
-        cards: opts.some(o => o.card) ? opts.map(o => o.card || null) : null,
+        opts,
         card: shown ? cardView(shown) : null, pending: !!declaring,
         queue: (extra && extra.queue) || null, ...extra, resolve: (i, deck) => res(deck ?? opts[i].value)};
       onChange();
     });
   }
   // 選べるカードがないときは聞かずに null（相手の【対抗】で対象がいなくなることがある）
-  const pick = (p, title, cards, cancel) => !cards.length ? Promise.resolve(null) : ask(p, title, cards.map(c => ({label: areaOf(c) ? label(c) : c.d.name, value: c, target: {uid: c.uid}})), cancel);
+  // ゲージそのものから選ぶときは、裏向きなので何のカードかは見せず、払うときと同じく位置で選ぶ
+  const pick = (p, title, cards, cancel) => {
+    const g = G.p.find(q => q.gauge === cards);
+    if (g && cards.length) return ask(p, title, cards.map((c, k) => ({label: `ゲージ 上から${k + 1}枚目`, value: c, target: {gauge: k, owner: g.i}})), cancel, null, {gaugeCost: 1});
+    return !cards.length ? Promise.resolve(null) : ask(p, title, cards.map(c => ({label: areaOf(c) ? label(c) : c.d.name, value: c, target: {uid: c.uid}})), cancel);
+  };
   // コストのゲージで払う（ドロップに置く）カードを、場のゲージから選ぶ。ゲージは裏向きなので、何のカードかは見せず位置（上から何枚目）で選ぶ。
   // 選んでいる最中のカードは G.gaugePick に置き、画面で光らせる。全部払うときは聞かない。
   // 1枚も聞かなかったときは、3DS版と同じく払う前に確かめる。やめたら null（cancel が false ならやめられず、確かめもしない）
@@ -6468,7 +6473,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
         const free = AREAS.filter(a => !q.field[a]);
         const o = [];
         const noMove = fieldCards(foe(q)).some(x => x.d.noMoveFoe);
-        for (const c of monsters(q)) if (has(c, '移動') && !moved.has(c) && !noMove) for (const a of free) o.push({label: `${c.d.name} を${AN[a]}へ`, value: [c, a]});
+        for (const c of monsters(q)) if (has(c, '移動') && !moved.has(c) && !noMove) for (const a of free) o.push({label: `${c.d.name} を${AN[a]}へ`, value: [c, a], target: {uid: c.uid}});
         if (!o.length) break;
         const m = await ask(q, '『移動』しますか？', [...o, {label: '移動しない', value: null}]);
         if (!m) break;
@@ -6911,7 +6916,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     return !!it && (!me().field.center || it.d.attackWithCenter);
   };
   function chooseTarget(p) {
-    const o = foe(p), t = monsters(o).map(c => ({label: label(c), value: c}));
+    const o = foe(p), t = monsters(o).map(c => ({label: label(c), value: c, target: {uid: c.uid}}));
     // 『潜影』：センターにモンスターがいてもファイターを攻撃できる
     // 公式Q203：選んだ攻撃側の全部が『潜影』を持たないと、ファイターを攻撃できない
     const sneak = G.sel.length > 0 && G.sel.every(c => c.d.sneak || c.tm.sneak === G.turnNo);
@@ -7450,6 +7455,19 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       guard: guard ? cardView(guard) : null, guardDef: guard ? num(val(guard, 'def')) : null,
       nullified: b.nullified};
   }
+  // 選択肢が場にも手札にもないカード（ドロップ・デッキ・ソウルなど）なら、そのカードを画面に出す。無ければ null
+  function promptCards(pr, pi) {
+    const p = G.p[pi], seen = new Set([...G.p.flatMap(fieldCards), ...p.hand].map(c => c.uid));
+    const souls = () => G.p.flatMap(q => fieldCards(q).flatMap(c => c.soul));
+    const list = pr.opts.map(o => {
+      if (o.card) return o.card;
+      const t = o.target, v = o.value;
+      if (t && t.gauge != null) return null;
+      const c = v && v.d ? v : v && v.card && v.card.d ? v.card : t && t.uid != null ? souls().find(x => x.uid === t.uid) : null;
+      return c && !seen.has(c.uid) ? cardView(c) : null;
+    });
+    return list.some(Boolean) ? list : null;
+  }
   function view(pi) {
     const sideView = p => ({
       i: p.i, name: p.name, deckName: p.deckName, flag: p.flag, flagCard: flagView(p), life: p.life, deck: p.deck.length, gauge: p.gauge.length, handCount: p.hand.length,
@@ -7470,7 +7488,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       gaugePick: G.gaugePick && G.gaugePick.owner === pi ? G.gaugePick.cards.map(x => G.p[pi].gauge.indexOf(x)) : [],
       casting: G.casting.map(x => ({card: cardView(x.c), by: x.p.name, ability: !!x.ability, text: x.text || null})),
       battle: battleView(), fx: G.fx, greetings: GREETINGS,
-      prompt: pr && {id: pr.id, title: pr.title, labels: pr.labels, targets: pr.targets, card: pr.card, gaugeCost: pr.gaugeCost || null,
+      prompt: pr && {id: pr.id, title: pr.title, labels: pr.labels, targets: pr.targets, card: pr.card, cards: think ? null : promptCards(pr, pi), gaugeCost: pr.gaugeCost || null,
         pending: !!pr.pending, queue: pr.queue || null},
       waiting: !pr && pending[1 - pi] ? '相手が操作をしているよ。' : null,
     };
