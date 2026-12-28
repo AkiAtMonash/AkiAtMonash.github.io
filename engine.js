@@ -6882,6 +6882,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     } else if (G.phase === 'attack' || G.phase === 'final') {
       if ((d.counter || (d.type === 'impact' && G.phase === 'final')) && !d.onlyFromSoul && canUse(p, c)) o.push({label: 'キャスト', value: () => useCard(p, c)});
     }
+    // 手札から使う【対抗】の能力（スレイプニルのコールなど）は、自分のターンにも使える（公式Q422・Q423）。
+    // 相手のターンだけ・攻撃中だけのものは、can が止める
+    if (G.phase !== 'charge' && d.handCounter && d.handCounter.can(p, c)) o.push({label: d.handCounter.label, value: () => useAbility(p, c, d.handCounter)});
     return o;
   }
 
@@ -7296,7 +7299,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       remove(p.hand, c); p.gauge.push(c); draw(p, 1);
       log(`${p.name}：チャージ＆ドロー`); fx('phase', PN.charge); await nextPhase(); return;
     }
-    if (t.kind === 'hand') { const f = await ask(p, c.d.name, t.options, true, c); if (f) await f(); return; }
+    if (t.kind === 'hand') { const f = await ask(p, c.d.name, t.options, true, c); if (f) await f();
+      G.sel = G.sel.filter(areaOf);  // 攻撃に選んでいたカードが、コールの入れ替えなどで場を離れたら外す
+      return;
+    }
     const title = `${c.d.name}${t.soul || ''}`;
     if (t.kind === 'field') {
       const f = await ask(p, title, t.options, true, c);
