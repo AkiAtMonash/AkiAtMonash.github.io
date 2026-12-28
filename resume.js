@@ -2,9 +2,9 @@
 // 乱数の種と全部の操作を端末に残し、開き直したときに最初から打ち直して続きに戻す（自分同士は host.js、ボット対戦は bot-worker.js が使う）
 (function (root) {
   var tick = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
-  // 記録したときと同じ盤面になるのを待って、1手ずつ打つ。before(m) は打つ直前に呼ぶ。
+  // 記録したときと同じ盤面になるのを待って、1手ずつ打つ。
   // ルールを直した後などで同じ盤面にならなければ false（続きに戻さず、新しい試合にする）
-  async function replay(game, moves, before) {
+  async function replay(game, moves) {
     for (var k = 0; k < moves.length; k++) {
       var m = moves[k];
       if (!m.ok) continue;
@@ -13,7 +13,6 @@
         if (z > 300) return false;
         await tick();
       }
-      if (before) before(m);
       game.act(m.pi, m.a);
       await tick();
     }
@@ -22,11 +21,11 @@
     return true;
   }
   // 残した試合の続きを持つゲームを作る。戻せなければ新しい試合。make(設定) はゲームを作る関数
-  async function open(saved, make, before) {
+  async function open(saved, make) {
     if (saved && saved.moves && saved.moves.length) {
       try {
         var game = make({ castDelay: 0, firstSeed: saved.seed });
-        if (await replay(game, saved.moves, before)) { game.setCastDelay(700); return { game: game, resumed: true }; }
+        if (await replay(game, saved.moves)) { game.setCastDelay(700); return { game: game, resumed: true }; }
       } catch (e) { console.error(e); }
     }
     return { game: make({ castDelay: 700 }), resumed: false };
