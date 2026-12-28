@@ -13,7 +13,8 @@
   });
   window.addEventListener('message', function (e) {
     var d = e.data || {};
-    if (d.type === 'bf:hello') { pane = e.source; worker.postMessage({ type: 'bf:hello' }); return; }
+    if (d.type === 'bf:hello') { pane = e.source; worker.postMessage({ type: 'bf:hello', coach: d.coach, test: d.test }); return; }
+    if (d.type === 'bf:pause' && e.source === pane) { worker.postMessage({ type: 'bf:pause', sec: d.sec }); return; }
     if (d.type === 'bf:act' && e.source === pane) worker.postMessage({ type: 'bf:act', action: d.action });
   });
 
@@ -63,9 +64,13 @@
     lastError = '';
     upload();
   };
+  var paneEl = document.getElementById('pane');
+  paneEl.addEventListener('load', showBadge);
   function showBadge() {
     var n = load().length;
-    badge.textContent = !token() ? '記録の送り先を設定' : lastError ? '記録 ' + n + '件 未送信：' + lastError : n ? '記録 ' + n + '件 送信待ち' : '';
+    // 送る記録があるときだけ出す。デッキ作成の画面では、下のボタンに重なるので出さない
+    var making = /decks\.html/.test(paneEl.contentWindow.location.pathname);
+    badge.textContent = making || !n ? '' : !token() ? '記録の送り先を設定' : lastError ? '記録 ' + n + '件 未送信：' + lastError : n ? '記録 ' + n + '件 送信待ち' : '';
     badge.style.display = badge.textContent ? '' : 'none';
   }
   document.addEventListener('DOMContentLoaded', function () { document.body.appendChild(badge); showBadge(); upload(); });

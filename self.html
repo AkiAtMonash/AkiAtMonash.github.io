@@ -26,6 +26,9 @@
         #boards iframe { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; border-radius: 10px; background: #121214; }
     </style>
     <link rel="manifest" href="/manifest.json">
+    <script src="/deck-rules.js"></script>
+    <script src="/static-api.js"></script>
+    <script>BF_DECKS_READY();</script>
     <script src="/loader.js"></script>
     <script src="/image-list.js"></script>
     <script src="/engine.js"></script>
@@ -33,10 +36,21 @@
 </head>
 <body>
     <div id="boards">
-        <section><span class="seat">1P</span><iframe src="/?seat=0" title="1Pの画面"></iframe></section>
-        <section><span class="seat">2P</span><iframe src="/?seat=1" title="2Pの画面"></iframe></section>
+        <section><span class="seat">1P</span><iframe id="first-board" title="1Pの画面"></iframe></section>
+        <section><span class="seat">2P</span><iframe id="second-board" title="2Pの画面"></iframe></section>
     </div>
     <script>
+        const query = new URLSearchParams();
+        const args = new URLSearchParams(location.search);
+        if (args.get('test') === '1') query.set('test', '1');
+        query.set('seat','1');
+        document.getElementById('second-board').src = '/?' + query;
+        if (args.has('deck')) query.set('deck', args.get('deck'));
+        query.set('seat', '0');
+        document.getElementById('first-board').src = '/?' + query;
+        // 使うデッキは1回だけ渡す（読み込み直したときに、同じデッキで試合を始め直さないように）
+        args.delete('deck');
+        history.replaceState(null, '', location.pathname + (args.size ? '?' + args : ''));
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
     </script>
 </body>

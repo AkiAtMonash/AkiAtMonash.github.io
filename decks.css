@@ -1,0 +1,656 @@
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    background: radial-gradient(ellipse at top left, #183438, transparent 55%), #101116;
+    color: #f6f7fa;
+    font:
+        600 14px 'Hiragino Sans',
+        sans-serif;
+}
+main {
+    max-width: 1440px;
+    margin: auto;
+    padding: 22px;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+header,
+nav,
+.row,
+section,
+.count {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+header {
+    justify-content: space-between;
+}
+h1,
+h2,
+p {
+    margin: 0;
+}
+h1 {
+    font-size: 24px;
+}
+h2 {
+    font-size: 17px;
+}
+small,
+label {
+    color: #adb7c5;
+}
+strong {
+    color: #48f6e5;
+}
+button,
+input,
+select {
+    font: inherit;
+    color: inherit;
+    padding: 10px 14px;
+    background: #262934;
+    border: 1px solid #424753;
+    border-radius: 9px;
+    min-width: 0;
+}
+button,
+select {
+    cursor: pointer;
+    touch-action: manipulation;
+}
+button:hover {
+    border-color: #48f6e5;
+}
+button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+.primary,
+.active {
+    background: #40f0df;
+    color: #071e23;
+    border-color: transparent;
+    font-weight: 800;
+}
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(275px, 100%), 1fr));
+    gap: 16px;
+}
+article,
+aside,
+dialog {
+    padding: 16px;
+    background: #1b1d26;
+    border: 1px solid #353a46;
+    border-radius: 16px;
+}
+article {
+    display: grid;
+    gap: 14px;
+    overflow: hidden;
+}
+article img {
+    width: 78px;
+    transform: rotate(-6deg);
+    margin: 4px 10px 4px 4px;
+    box-shadow: 0 6px 16px #0009;
+}
+article h2 {
+    margin: 6px 0;
+    overflow-wrap: anywhere;
+}
+article nav button,
+nav input,
+.grow {
+    flex: 1;
+    min-width: 0;
+}
+.hero {
+    padding: 15px 0;
+    border-bottom: 1px solid #39424b;
+}
+.hero small {
+    letter-spacing: 3px;
+    color: #49ecde;
+    font-size: 10px;
+}
+section {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+    gap: 20px;
+}
+aside,
+.browse {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+}
+aside {
+    width: 42%;
+    min-width: 340px;
+}
+.grid,
+.list {
+    overflow: auto;
+    flex: 1;
+    scrollbar-width: thin;
+}
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+    gap: 15px;
+    align-content: start;
+}
+.tile {
+    min-width: 0;
+    text-align: center;
+}
+img {
+    display: block;
+    border-radius: 6px;
+    width: 100%;
+}
+.art {
+    display: block;
+    width: 100%;
+    padding: 0;
+    background: none;
+    border: 0;
+}
+.art img {
+    aspect-ratio: 1/1.42;
+    object-fit: cover;
+}
+.art:hover img {
+    outline: 2px solid #48f6e5;
+}
+.tile .art span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    font-size: 12px;
+    line-height: 18px;
+    height: 36px;
+    margin: 5px 0;
+}
+.count {
+    gap: 0;
+    justify-content: space-between;
+    background: #232630;
+    border-radius: 9px;
+}
+.count button {
+    width: 39px;
+    padding: 6px 0;
+    font-size: 18px;
+}
+.count button:last-child {
+    color: #56f7e3;
+    background: #163a3d;
+}
+.entry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 0;
+    border-bottom: 1px solid #343745;
+}
+.entry .art {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    text-align: left;
+    flex: 1;
+}
+.entry img {
+    width: 38px;
+}
+dialog {
+    color: inherit;
+    width: min(400px, 95vw);
+    max-height: 92dvh;
+}
+dialog::backdrop {
+    background: #04050ad9;
+}
+dialog > * + * {
+    margin-top: 12px;
+}
+dialog img {
+    max-height: 42dvh;
+    object-fit: contain;
+}
+dialog p {
+    font-size: 13px;
+    line-height: 1.7;
+}
+.flags {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 12px;
+}
+.flags button {
+    font-size: 12px;
+}
+.flags img {
+    margin-bottom: 9px;
+}
+.mobile {
+    display: none;
+}
+@media (max-width: 780px) {
+    main {
+        padding: 12px;
+        gap: 10px;
+    }
+    button,
+    input,
+    select {
+        padding: 10px;
+        font-size: 13px;
+    }
+    input {
+        font-size: 16px;
+    }
+    header,
+    nav {
+        gap: 6px;
+    }
+    h1 {
+        font-size: 19px;
+    }
+    .grid {
+        gap: 12px 8px;
+    }
+    .count button {
+        width: 38px;
+        height: 40px;
+    }
+    aside {
+        width: 100%;
+        min-width: 0;
+        padding: 12px;
+    }
+    .mobile {
+        display: flex;
+    }
+    .mobile button {
+        flex: 1;
+    }
+    section:not(.contents) aside,
+    .contents .browse {
+        display: none;
+    }
+    .flags {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+a {
+    color: #abe7e3;
+    text-decoration: none;
+    align-self: flex-start;
+}
+.filters {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 8px;
+}
+.filters select,
+.filters button,
+.sort select {
+    width: 100%;
+    padding: 9px 8px;
+    font-size: 12px;
+}
+.filters .on {
+    border-color: #48f6e5;
+    color: #48f6e5;
+}
+.filters option {
+    color: #f6f7fa;
+}
+.sort {
+    display: flex;
+    width: 135px;
+    flex: none;
+}
+.sort select {
+    padding-right: 2px;
+    border-radius: 9px 0 0 9px;
+}
+.sort button {
+    width: 30px;
+    flex: none;
+    padding: 0;
+    border-left: 0;
+    border-radius: 0 9px 9px 0;
+}
+@media (max-width: 1150px) {
+    .filters {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+    }
+}
+h3 {
+    margin: 12px 0 2px;
+    font-size: 12px;
+    color: #48f6e5;
+}
+.tile small {
+    display: block;
+    font-size: 11px;
+    margin-bottom: 5px;
+    white-space: nowrap;
+}
+.noimg {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1/1.42;
+    width: 100%;
+    padding: 6px;
+    background: #2b3040;
+    border: 1px solid #4a5268;
+    border-radius: 6px;
+    font-size: 11px;
+    text-align: center;
+    overflow: hidden;
+}
+.entry .noimg {
+    width: 38px;
+    flex: none;
+    font-size: 0;
+}
+article .noimg {
+    width: 78px;
+    flex: none;
+}
+.packbtn {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.packs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+.packs button {
+    padding: 6px;
+    font-size: 11px;
+}
+.packs img {
+    height: 92px;
+    object-fit: contain;
+    margin-bottom: 5px;
+}
+.packs span,
+.packs small {
+    display: block;
+}
+.packs .active small {
+    color: inherit;
+}
+.packs .within {
+    border-color: #48f6e5;
+}
+.outside .art {
+    opacity: 0.4;
+}
+.copies {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-top: 6px;
+}
+.copy {
+    position: relative;
+    min-width: 0;
+}
+.copy.impact {
+    grid-column: span 2;
+}
+.copy img {
+    border-radius: 4px;
+}
+.copy .noimg {
+    font-size: 9px;
+    padding: 2px;
+}
+.edge {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 4px 4px 0 0;
+    color: #fff;
+    font-size: 22px;
+}
+.edge:last-child {
+    inset: auto 0 0;
+    border-radius: 0 0 4px 4px;
+}
+.edge span {
+    opacity: 0;
+}
+/* 押す側がどちらかを、マウスを乗せたときと押した瞬間に色で見せる */
+@media (hover: hover) {
+    .edge:hover {
+        background: #0fa594b8;
+    }
+    .edge:last-child:hover {
+        background: #c2453ac4;
+    }
+    .edge.full:hover {
+        background: #3b3f4cc4;
+    }
+    .edge:hover span {
+        opacity: 1;
+    }
+}
+.edge:active {
+    background: #0fa594b8;
+}
+.edge:last-child:active {
+    background: #c2453ac4;
+}
+.copies.covers {
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    max-height: 44dvh;
+    overflow: auto;
+    padding: 3px;
+}
+.covers .art:hover img {
+    outline-color: #48f6e5;
+}
+.covers .chosen img {
+    outline: 3px solid #48f6e5;
+}
+#name {
+    width: 100%;
+    font-size: 16px;
+}
+dialog > .primary {
+    width: 100%;
+}
+dialog p {
+    overflow-wrap: anywhere;
+}
+#toast {
+    position: fixed;
+    left: 50%;
+    bottom: 76px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    max-width: 94vw;
+    padding: 8px 8px 8px 14px;
+    background: #323746;
+    border: 1px solid #596075;
+    border-radius: 12px;
+    font-size: 12px;
+}
+#toast[hidden] {
+    display: none;
+}
+#toast button {
+    flex: none;
+    padding: 8px 10px;
+}
+h1.grow {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* 必殺技は横長のカードなので、2枚分の幅で全体を見せる */
+.tile.impact {
+    grid-column: span 2;
+}
+.impact .art img,
+.impact .noimg {
+    aspect-ratio: 489/350;
+}
+/* スマホは3列なので、必殺技は1段に2枚並べる */
+@media (max-width: 780px) {
+    .grid {
+        grid-template-columns: repeat(6, 1fr);
+    }
+    .tile {
+        grid-column: span 2;
+    }
+    .tile.impact {
+        grid-column: span 3;
+    }
+    .copies {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+@media (max-width: 360px) {
+    .tile {
+        grid-column: span 3;
+    }
+}
+.grid > p,
+.grid > button {
+    grid-column: 1 / -1;
+    justify-self: start;
+}
+/* 知らせがデッキ内容の絵に重なって押し間違えないように、PCでは左側に出す。スマホは最後の段が上まで動かせる余白を置く */
+@media (min-width: 781px) {
+    #toast {
+        left: max(22px, calc(50vw - 698px));
+        bottom: 22px;
+        transform: none;
+        max-width: 50vw;
+    }
+}
+@media (max-width: 780px) {
+    .list {
+        padding-bottom: 70px;
+    }
+}
+/* カスタム枠。デッキ内容の下にいつも見えていて、横に動かして見る */
+#custom {
+    padding-top: 10px;
+    border-top: 1px solid #424753;
+}
+#custom h3 {
+    margin: 0;
+}
+#custom header button {
+    padding: 6px 12px;
+    font-size: 12px;
+}
+#custom nav {
+    display: none;
+    margin-top: 10px;
+}
+#custom.picking nav {
+    display: flex;
+}
+#custom.picking header button {
+    visibility: hidden;
+}
+.bench {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.bench:not(:empty) {
+    margin-top: 8px;
+    padding: 3px;
+}
+.bench .copy {
+    flex: none;
+    width: 58px;
+}
+.bench .copy.impact {
+    width: 115px;
+}
+.bench .chosen img,
+.bench .chosen .noimg {
+    outline: 3px solid #ffd400;
+}
+.swap {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: none;
+    border: 1px solid #ffd400;
+    border-radius: 4px;
+    color: #fff;
+    font-size: 22px;
+}
+.swap span {
+    opacity: 0;
+}
+.swap:disabled {
+    background: #101116b0;
+    border-color: transparent;
+}
+.swap:active:enabled {
+    background: #9a7f00c4;
+}
+@media (hover: hover) {
+    .swap:hover:enabled {
+        background: #9a7f00c4;
+    }
+    .swap:hover:enabled span {
+        opacity: 1;
+    }
+}
+#into {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 8px 8px 14px;
+    border: 1px solid #ffd400;
+    border-radius: 9px;
+}
+#into[hidden] {
+    display: none;
+}
+#into strong,
+.to-custom .count span {
+    color: #ffd400;
+}

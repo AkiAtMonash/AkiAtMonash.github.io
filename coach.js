@@ -168,8 +168,8 @@ if (typeof document !== 'undefined') (() => {
 
     // 書いている間はボットの手を止める（止めないと盤面が変わり、パスや対抗の画面が入力欄の上に出る）。
     // 止めたまま試合が進まなくならないよう、サーバー側は期限つき。開いている間だけ延ばす。
-    // 配信版は2席とも人が打つので、止める相手がいない
-    const hold = sec => staticSite ? Promise.resolve() : fetch('/coach/pause', {
+    // 配信版はサーバーの代わりに、同じ端末で動くボットの作業役へ伝える
+    const hold = sec => staticSite ? Promise.resolve(window.BF_COACH_PAUSE && window.BF_COACH_PAUSE(sec)) : fetch('/coach/pause', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({sec}),

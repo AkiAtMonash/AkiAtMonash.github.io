@@ -1,0 +1,172 @@
+/* 対戦の演出（ダメージ・回復・コール）。
+   本物の画面（index.html / game.js）にそのまま重ねて、実際の対戦で確かめるためのもの。
+   ?fx=1 のときだけ、場面を1つずつ試せる演出カタログも出す。 */
+
+#fx2 { position: fixed; inset: 0; pointer-events: none; z-index: 4400; }
+
+/* 進行5：どちらの手かを左右の端に出す */
+.fx2-act {
+    position: fixed;
+    padding: 7px 14px; border-radius: 10px; font-size: 14px; font-weight: 900; letter-spacing: 0.08em;
+    opacity: 0; white-space: nowrap;
+}
+.fx2-act.left { left: 10px; bottom: 24%; background: linear-gradient(180deg, #2f6bd6, #1c3f86); border: 1px solid rgba(255, 255, 255, 0.4); }
+.fx2-act.right { right: 10px; top: 24%; background: linear-gradient(180deg, #c62f45, #7f1b2b); border: 1px solid rgba(255, 255, 255, 0.4); }
+.fx2-act.show { animation: fx2-act 1.1s ease-out; }
+@keyframes fx2-act {
+    0% { opacity: 0; transform: scale(0.85); }
+    18% { opacity: 1; transform: scale(1); }
+    75% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+/* 画面の縁の光（ダメージ＝赤、回復＝緑） */
+.fx2-vignette {
+    position: fixed; inset: 0; opacity: 0;
+    background: radial-gradient(120% 100% at 50% 50%, rgba(0, 0, 0, 0) 45%, var(--vc, #ff2b2b) 100%);
+    mix-blend-mode: screen;
+}
+
+/* 光の粒 */
+.fx2-spark {
+    position: fixed; width: 6px; height: 6px; border-radius: 50%;
+    transform: translate(-50%, -50%); pointer-events: none;
+}
+
+/* 召喚陣：置き場と同じ大きさ */
+.fx2-summon {
+    position: fixed; opacity: 0; filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.55));
+}
+.fx2-summon svg { width: 100%; height: 100%; display: block; }
+.fx2-summon-flash {
+    position: fixed; border-radius: 50%; opacity: 0;
+    background: radial-gradient(circle, #fff 0%, rgba(255, 255, 255, 0.85) 35%, rgba(255, 255, 255, 0) 70%);
+}
+.fx2-drop {
+    position: fixed; object-fit: cover; border-radius: 5px; pointer-events: none;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+}
+
+/* ライフ（ダメージ＝赤、回復＝緑） */
+.fx2-life {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    padding: 8px 34px 12px; border-radius: 22px; text-align: center; opacity: 0;
+    background: rgba(8, 10, 14, 0.72);
+    border: 2px solid var(--lc, #ff4d4d);
+    box-shadow: 0 0 26px var(--lg, rgba(255, 60, 60, 0.5)), 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+.fx2-life.damage { --lc: #ff4d4d; --lg: rgba(255, 60, 60, 0.55); }
+.fx2-life.heal { --lc: #4ade80; --lg: rgba(74, 222, 128, 0.5); }
+/* ダメージは赤い数字、回復は緑の数字で出す */
+.fx2-life.damage b { color: #ff6b6b; }
+.fx2-life.heal b { color: #7dff9a; }
+.fx2-life small {
+    display: block; font-size: 15px; font-weight: 900; letter-spacing: 0.14em;
+    color: var(--lc, #ff4d4d); margin-bottom: 2px;
+}
+.fx2-life b {
+    display: block; font-family: 'Orbitron', sans-serif; font-size: 96px; font-weight: 900; line-height: 0.95;
+    color: #fff;
+    text-shadow: 4px 4px 0 #0b0b10, -4px 4px 0 #0b0b10, 4px -4px 0 #0b0b10, -4px -4px 0 #0b0b10,
+                 0 0 22px var(--lg, rgba(255, 60, 60, 0.6)), 0 12px 30px rgba(0, 0, 0, 0.6);
+}
+
+/* ダメージ・回復の数字（上に飛ぶ） */
+.fx2-delta {
+    position: fixed; transform: translate(-50%, -50%); pointer-events: none;
+    font-family: 'Orbitron', sans-serif; font-size: 46px; font-weight: 900;
+    text-shadow: 3px 3px 0 #0b0b10, -3px 3px 0 #0b0b10, 3px -3px 0 #0b0b10, -3px -3px 0 #0b0b10;
+}
+.fx2-delta.damage { color: #ff5b5b; }
+.fx2-delta.heal { color: #6cf09a; }
+
+/* 攻撃の対決（本物の .faceoff の見た目を借りる） */
+.fx2-faceoff {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    display: flex; align-items: center; justify-content: center; gap: 18px;
+    min-width: 580px; max-width: 90vw;
+    background: rgba(10, 10, 16, 0.9); border: 2px solid var(--line, #2d2d38);
+    border-radius: 14px; padding: 12px 18px; z-index: 4410;
+}
+.fx2-faceoff .faceoff-side { flex: 1 1 0; min-width: 0; }
+.fx2-faceoff .faceoff-badge { min-width: 150px; }
+
+/* 勝利 */
+.fx2-win {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.6); text-align: center; opacity: 0;
+}
+.fx2-win .w {
+    font-size: 52px; font-weight: 900; color: #ffd24a; letter-spacing: 0.1em;
+    text-shadow: 3px 3px 0 #4a1d00, -3px 3px 0 #4a1d00, 3px -3px 0 #4a1d00, -3px -3px 0 #4a1d00, 0 14px 30px rgba(0, 0, 0, 0.6);
+}
+.fx2-win .n { font-size: 16px; color: #fff; margin-top: 6px; }
+
+/* チャージ＆ドローで飛ぶカード */
+.fx2-fly { position: fixed; pointer-events: none; z-index: 4410; border-radius: 5px; }
+/* チャージで飛ぶカードは裏向き（本物のゲージと同じ） */
+.fx2-fly.face-down {
+    background: #0f3460 url('/cardImages/buddyfight.png') center / cover;
+    border: 2px solid #fff;
+}
+
+/* 盤面を見るボタン（ポップアップの右上） */
+.modal-content, .zoom-box, .gauge-pop-box, .result-box { position: relative; }
+.peek-btn {
+    position: absolute; top: 6px; right: 6px; z-index: 20;
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 9px; border-radius: 8px; cursor: pointer;
+    background: rgba(20, 22, 28, 0.92); border: 1px solid rgba(255, 255, 255, 0.3);
+    color: #dfe5ec; font-size: 11.5px; font-weight: 700; font-family: inherit;
+}
+.peek-btn:hover { background: rgba(44, 52, 64, 0.96); }
+.peek-btn svg { width: 16px; height: 16px; display: block; }
+
+/* 盤面を見ている間は、ポップアップをどけて盤面だけを見せる */
+body.fx-peek .modal-overlay.active { display: none; }
+
+/* 「元に戻す」はヘッダーのメニューの左（render のたびに入れ直す） */
+#buttons .peek-restore {
+    min-height: 34px; padding: 4px 12px;
+    background: #d8455f; border: 1px solid #e0576f; color: #fff; font-weight: 800;
+}
+
+/* 演出カタログ */
+#fx-catalog {
+    position: fixed; right: 10px; bottom: 10px; z-index: 4600;
+    background: rgba(12, 14, 18, 0.94); border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 12px; padding: 8px 9px; font-size: 11.5px; color: #cfd6df;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+}
+#fx-catalog .head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-weight: 700; color: #9aa3ad; }
+#fx-catalog .head span { margin-right: auto; }
+#fx-catalog .fold {
+    all: unset; cursor: pointer; width: 18px; height: 18px; border-radius: 6px; text-align: center;
+    background: #2a303a; border: 1px solid #3c4450; color: #dfe5ec; line-height: 16px;
+}
+#fx-catalog .list { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+#fx-catalog.folded .list { display: none; }
+#fx-catalog button[data-scene] {
+    font: inherit; font-size: 11.5px; font-weight: 700; color: #e8eef5; cursor: pointer;
+    background: #2a303a; border: 1px solid #3c4450; border-radius: 7px; padding: 5px 9px; white-space: nowrap;
+}
+#fx-catalog button[data-scene]:hover { background: #35404d; }
+#fx-catalog.busy button[data-scene] { opacity: 0.55; cursor: default; }
+
+#fx-caption {
+    position: fixed; left: 50%; top: 54px; transform: translateX(-50%);
+    z-index: 4610; padding: 6px 16px; border-radius: 999px; opacity: 0;
+    background: rgba(10, 12, 16, 0.9); border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #e8eef5; font-size: 12.5px; font-weight: 700; white-space: nowrap;
+}
+#fx-caption.show { animation: fx2-caption 2.6s ease-out; }
+@keyframes fx2-caption {
+    0% { opacity: 0; transform: translate(-50%, -6px); }
+    10% { opacity: 1; transform: translate(-50%, 0); }
+    80% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fx2-act.show, #fx-caption.show { animation-duration: 0.01s; }
+}

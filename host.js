@@ -17,7 +17,7 @@
       var seat = null;
       for (var k in seats) if (seats[k] === e.source) seat = +k;
       if (seat !== null && d.action && typeof d.action.t === 'string') {
-        game.act(seat, d.action).catch(function (err) { console.error(err); });
+        Promise.resolve(game.act(seat, d.action)).catch(function (err) { console.error(err); });
       }
     }
   });

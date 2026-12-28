@@ -691,7 +691,7 @@ function showPrompt(pr) {
     bar.dataset.id = pr.id;
     if (pr.cards && pr.cards.some(Boolean)) return showCardChoice(pr);
     bar.innerHTML = '';
-    const pickingDeck = /デッキを選ぶ/.test(pr.title || '') && !REVIEW_URL && !window.BF_STATIC;
+    const pickingDeck = /デッキを選ぶ/.test(pr.title || '') && !REVIEW_URL;
     bar.classList.toggle('deck-pick', pickingDeck);
     if (pickingDeck) return showDeckChoice(pr);
     const title = document.createElement('div');
@@ -1233,7 +1233,7 @@ function renderResult() {
     const row = document.createElement('div');
     row.className = 'result-buttons';
     if (S.me !== -1) { const again = document.createElement('button'); again.className = 'primary'; again.textContent = '新しいゲーム'; again.onclick = () => act({t: 'new'}); row.append(again); }
-    if (S.me !== -1 && !REVIEW_URL && !window.BF_STATIC) {
+    if (S.me !== -1 && !REVIEW_URL) {
         const fix = document.createElement('button');
         fix.textContent = 'デッキを修正する？';
         fix.onclick = () => { fix.disabled = true; fixDeck(S.players[S.me]); };
