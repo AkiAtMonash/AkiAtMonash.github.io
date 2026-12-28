@@ -4,16 +4,28 @@
 (function () {
   var REPO = 'AkiAtMonash/PJ_buddyfight-app';
   var QKEY = 'bf_phone_records', TKEY = 'bf_gh_token';
+  var MKEY = 'bf_match_bot';
   var worker = new Worker('/bot-worker.js');
+  // 前に閉じた試合があれば、その続きから始める
+  var last = null;
+  try { last = JSON.parse(localStorage.getItem(MKEY)); } catch (e) { /* 初めて */ }
+  worker.postMessage({ type: 'bf:start', match: last });
   var pane = null;
   worker.addEventListener('message', function (e) {
     var d = e.data || {};
     if (d.type === 'bf:state' && pane) pane.postMessage(d, '*');
     if (d.type === 'bf:record') saveRecord(d.name, d.text);
+    if (d.type === 'bf:save') try { localStorage.setItem(MKEY, JSON.stringify(d.match)); } catch (err) { console.error(err); }
   });
   window.addEventListener('message', function (e) {
     var d = e.data || {};
-    if (d.type === 'bf:hello') { pane = e.source; worker.postMessage({ type: 'bf:hello', coach: d.coach, test: d.test }); return; }
+    if (d.type === 'bf:hello') {
+      pane = e.source;
+      // 枠の中の URL（coach=1 など）をタブの URL にも写す。読み込み直しても同じ画面に戻る
+      history.replaceState(null, '', location.pathname + pane.location.search);
+      worker.postMessage({ type: 'bf:hello', coach: d.coach, test: d.test });
+      return;
+    }
     if (d.type === 'bf:pause' && e.source === pane) { worker.postMessage({ type: 'bf:pause', sec: d.sec }); return; }
     if (d.type === 'bf:act' && e.source === pane) worker.postMessage({ type: 'bf:act', action: d.action });
   });

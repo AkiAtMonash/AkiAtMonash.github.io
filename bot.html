@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>バディファイト（ボットと対戦）</title>
+    <title>バディファイト</title>
     <script>
         // 枠の中に開かれたら、タブ全体で開き直す
         try { if (window.top !== window.self) window.top.location = location.href; } catch (e) {}
@@ -25,6 +25,7 @@
     <script>document.getElementById('pane').src = '/' + location.search;</script>
     <script src="/bot-host.js"></script>
     <script>
+        try { screen.orientation.unlock(); } catch (e) {}   // self.html で決めた横向きを戻す
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
     </script>
 </body>

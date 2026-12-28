@@ -1,10 +1,11 @@
 {
-  "name": "バディファイト（ボットと対戦）",
-  "short_name": "ボット対戦",
+  "id": "/bot.html",
+  "name": "バディファイト",
+  "short_name": "バディファイト",
   "start_url": "/bot.html",
   "scope": "/",
   "display": "standalone",
-  "orientation": "landscape",
+  "orientation": "any",
   "background_color": "#121214",
   "theme_color": "#121214",
   "icons": [

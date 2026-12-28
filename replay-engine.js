@@ -123,7 +123,7 @@ const DECKS = [
 
 // castDelay: 魔法・必殺技を使ったとき、両者に見せるため効果の前後で待つミリ秒（テストでは0）
 // botSeat: 外から操作する席（BOT_SEAT）。その席にはデッキを聞かず、もう一方の人が「ランダム」か指定で決める
-function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state = null, seed = null, child = [], elementary = [], think = false, idle = true} = {}) {
+function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state = null, seed = null, firstSeed = null, child = [], elementary = [], think = false, idle = true} = {}) {
   let G, uid = 0, busy = false, promptSeq = 0, fxSeq = 0, lastIdle = {snap: null, acts: []};
   // 「1手戻す」の戻り先。人が操作を始めた時点の盤面を積む（ボットの手と前のターンは積まない）
   let undoStack = [];
@@ -5696,7 +5696,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // 試合ごとに番号を振り直す。前の試合の番号を引きずると、記録を新しいゲームで再生したときに質問番号が合わなくなる
     uid = 0; promptSeq = 0; busy = false; answering = false; pending[0] = pending[1] = null; lastIdle = {snap: null, acts: []}; undoStack = []; timing = null;
     // 種を渡されなければ、毎試合ランダムに種を決める（決めた種を seed0 に残し、あとから同じ試合を再生できるようにする）
-    const seed0 = typeof seed === 'number' ? seed | 0 : (Math.random() * 4294967296) | 0;
+    // firstSeed は最初の1試合だけの種（配信版が、閉じた試合の続きに戻すときに使う）
+    const seed0 = typeof seed === 'number' ? seed | 0 : typeof firstSeed === 'number' ? firstSeed | 0 : (Math.random() * 4294967296) | 0;
+    firstSeed = null;
     if (moves) moves = [];
     G = {rng: seed0, seed0, p: [mkPlayer(0, DECKS[0]), mkPlayer(1, DECKS[1])], turn: 0, turnNo: 1, phase: 'deck', attacks: 0, battle: null, over: null, sel: [], log: [], casting: [], fx: [], extraTurn: null, links: [], effectDepth: 0, setDrops: []};
     G.turn = nextRng() < .5 ? 0 : 1;   // 先攻も種から決める（seed なしなら Math.random）

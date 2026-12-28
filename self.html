@@ -25,13 +25,13 @@
         #boards .seat { font-size: 12px; padding: 0 0 2px 4px; color: #8a8a96; }
         #boards iframe { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; border-radius: 10px; background: #121214; }
     </style>
-    <link rel="manifest" href="/manifest.json">
+    <link rel="manifest" href="/manifest-bot.json">
     <script src="/deck-rules.js"></script>
     <script src="/static-api.js"></script>
-    <script>BF_DECKS_READY();</script>
     <script src="/loader.js"></script>
     <script src="/image-list.js"></script>
     <script src="/engine.js"></script>
+    <script src="/resume.js"></script>
     <script src="/host.js"></script>
 </head>
 <body>
@@ -51,6 +51,8 @@
         // 使うデッキは1回だけ渡す（読み込み直したときに、同じデッキで試合を始め直さないように）
         args.delete('deck');
         history.replaceState(null, '', location.pathname + (args.size ? '?' + args : ''));
+        // ホーム画面から開いたときは横向きにする（左右に2つ並べるため）。できない端末ではそのまま
+        try { screen.orientation.lock('landscape').catch(function(){}); } catch (e) {}
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
     </script>
 </body>
