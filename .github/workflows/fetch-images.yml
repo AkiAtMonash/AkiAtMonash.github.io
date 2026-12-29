@@ -1,36 +1,25 @@
+# 作業用ブランチだけの一時的な設定。違う絵になっていた2枚の元画像を取る（main には入れない）
 name: Fetch missing card images
-
-# tools/missing-images.json に書いた画像を公式サイトから取り、WebP にして置く。
-# GITHUB_TOKEN のコミットでは Pages の配信が動かないので、最後に配信も呼ぶ。
 on:
   push:
-    branches: [main]
-    paths: ['tools/missing-images.json', 'tools/fetch-images.py']
-  workflow_dispatch:
-
+    branches: [claude/fetch-two-cards]
+    paths: ['.github/workflows/fetch-images.yml']
 permissions:
   contents: write
-  actions: write
-
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: pip install pillow
-      - run: python3 tools/fetch-images.py
-      - name: Commit
-        run: |
+      - run: |
+          mkdir -p tmp-png
+          for n in 0026 0054; do
+            curl -fsS --retry 3 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36' -o tmp-png/pr_$n.png https://fc-buddyfight.com/wordpress/wp-content/images/card/pr_$n.png
+          done
+          file tmp-png/*
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add cardImages/jp image-list.js
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: 足りないカード画像を足す"
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
-      - name: Deploy
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --ref main
+          git add tmp-png
+          git commit -m "tmp: 元画像2枚"
+          git push origin HEAD:claude/fetch-two-cards
