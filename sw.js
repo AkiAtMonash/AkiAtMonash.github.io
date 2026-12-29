@@ -1,7 +1,9 @@
 // アプリ本体だけ先に切り替え、画像は保存済みの分を再利用して続きから取得する。
 importScripts('/image-list.js');
-const VERSION = 'buddyfight-v16';
+const VERSION = 'buddyfight-v17';
 const ART = 'buddyfight-art-v1';
+// 中身を差し替えた絵。絵は端末に保存した分を優先して出すので、版が上がるたびにこの分だけ取り直す（全部だと約81MB）
+const REPLACED = ['pr_0026', 'pr_0031', 'pr_0053', 'pr_0054'].map((n) => `/cardImages/jp/${n}.webp`);
 const CORE = [
     '/',
     '/index.html',
@@ -57,6 +59,14 @@ self.addEventListener('activate', (e) =>
             for (const k of await caches.keys()) {
                 if (/^buddyfight-v\d+$/.test(k) && k !== VERSION) await caches.delete(k);
             }
+            const art = await caches.open(ART);
+            // 取れなかったら古い絵を残す。消すだけだと、同時に走る prepare が「保存済み」と見て取り直さないことがある
+            await Promise.allSettled(
+                REPLACED.map(async (url) => {
+                    const r = await fetch(url, { cache: 'reload' });
+                    if (r.ok) await art.put(url, r);
+                }),
+            );
             await self.clients.claim();
         })(),
     ),
