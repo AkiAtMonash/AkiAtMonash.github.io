@@ -29,8 +29,10 @@ const imgFile = id => {
   const [, a, b, n, k] = m;
   return `${a}${b || ''}${n ? `_${n}` : ''}_${k}.webp`;
 };
+// アプリの中だけの番号のカード。公式の同じ番号は別のカード（フラッグ）なので、絵は公式の番号から引く
+const IMG_NO = {'PR/0298': 'PR/0054', 'PR/0299': 'PR/0026'};
 const OFFICIAL_IMG = id => {
-  const f = imgFile(id);
+  const f = imgFile(IMG_NO[id] || id);
   if (!imgSeen.has(f) && fs.existsSync(path.join(__dirname, 'public', 'cardImages', 'jp', f))) imgSeen.add(f);
   return imgSeen.has(f) ? `/cardImages/jp/${f}` : '';
 };
