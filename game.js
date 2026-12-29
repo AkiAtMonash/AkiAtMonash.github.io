@@ -1279,26 +1279,6 @@ function renderResult() {
         row.append(fix);
     }
     box.append(big, list, row);
-
-    // 勝利後は、デッキレシピをその場で開ける（あいさつはユーザーの指示で出さない）
-    if (S.me !== -1) {
-        const recipe = S.players[S.me] && S.players[S.me].deckRecipe;
-        if (recipe && recipe.length) {
-            const det = document.createElement('details');
-            det.className = 'result-deck';
-            det.style.cssText = 'max-width:560px;margin:8px auto;text-align:left;background:#1d1d24;border:1px solid #3a3a44;border-radius:8px;padding:8px 12px;color:#ddd';
-            const sum = document.createElement('summary');
-            sum.textContent = `デッキレシピ（${recipe.length}枚）`;
-            sum.style.cursor = 'pointer';
-            const listEl = document.createElement('div');
-            const count = new Map();
-            for (const c of recipe) count.set(c.name, (count.get(c.name) || 0) + 1);
-            listEl.innerHTML = [...count.entries()].map(([n, k]) => `${k}枚　${n}`).join('<br>');
-            listEl.style.cssText = 'margin-top:6px;line-height:1.6;font-size:13px';
-            det.append(sum, listEl);
-            box.append(det);
-        }
-    }
     box.classList.add('active');
 
     // 取れていなければ、取ってから描き直す
@@ -1499,7 +1479,14 @@ function render() {
     const undo = $('undo-slot');
     undo.innerHTML = '';
     if (S.canUndo) { const b = document.createElement('button'); b.textContent = '1手戻す'; b.onclick = () => act({t: 'undo'}); undo.append(b); }
-    if (myTurn && S.over === null && NEXT[S.phase]) {
+    const botThinking = !REVIEW_URL && S.over === null && S.phase !== 'deck' && !S.prompt && (!!S.waiting || (S.mode === 'bot' && S.me !== -1 && S.turn !== S.me));
+    if (botThinking) {
+        const b = document.createElement('button');
+        b.className = 'thinking-btn';
+        b.disabled = true;
+        b.innerHTML = '<span class="think-spin" aria-hidden="true"></span>相手が思考中…';
+        btns.append(b);
+    } else if (myTurn && S.over === null && NEXT[S.phase]) {
         const b = document.createElement('button');
         b.textContent = NEXT[S.phase];
         b.className = S.phase === 'attack' && S.sel.length ? '' : 'primary';
@@ -1555,8 +1542,8 @@ function render() {
     renderResult();
     animateMoves(before, didUndo);
 
-    if (localConfirm && localConfirm.kind === 'attack' && (S.prompt || S.turn !== S.me || S.phase !== 'attack' || !S.sel.length)) localConfirm = null;  // 場面が変わったら確認は取り下げる
-if (localConfirm && localConfirm.kind === 'next' && (S.prompt || S.turn !== S.me || !NEXT[S.phase])) localConfirm = null;
+    if (localConfirm && localConfirm.kind === 'attack' && (S.prompt || S.waiting || S.turn !== S.me || S.phase !== 'attack' || !S.sel.length)) localConfirm = null;  // 場面が変わったら確認は取り下げる
+    if (localConfirm && localConfirm.kind === 'next' && (S.prompt || S.waiting || S.turn !== S.me || !NEXT[S.phase])) localConfirm = null;
     // 質問が終わったら、盤面を見るモードと広げた手札を元に戻す
     if (!S.prompt && !localConfirm) { if (peeking) setPeeking(false); if (handUp) setHandUp(false); autoGaugeLeft = 0; }
     // ゲージを選ぶ質問は、盤面のゲージゾーンを大きくしたポップアップで選ばせる（帯は出さない）
