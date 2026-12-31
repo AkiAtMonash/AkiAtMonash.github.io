@@ -1,6 +1,6 @@
 // アプリ本体だけ先に切り替え、画像は保存済みの分を再利用して続きから取得する。
 importScripts('/image-list.js');
-const VERSION = 'buddyfight-v21';
+const VERSION = 'buddyfight-v22';
 const ART = 'buddyfight-art-v1';
 // 中身を差し替えた絵。絵は端末に保存した分を優先して出すので、版が上がるたびにこの分だけ取り直す（全部だと約81MB）
 const REPLACED = ['pr_0026', 'pr_0031', 'pr_0053', 'pr_0054'].map((n) => `/cardImages/jp/${n}.webp`);

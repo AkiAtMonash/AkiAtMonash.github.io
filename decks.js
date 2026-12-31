@@ -216,6 +216,28 @@ function seedDeck(i) {
         <nav>${button('close','やめる')}${button('begin:'+i,'作る','primary')}</nav>`;
     dialog.showModal();
 }
+function syncLabel() {
+    if (!window.BF_DECK_SYNC) return '';
+    const s = window.BF_DECK_SYNC.status();
+    if (!s.configured) return '自動保存';
+    if (s.state === 'syncing') return '自動保存：同期中…';
+    if (s.state === 'error') return '自動保存：要確認';
+    if (s.dirty || s.state === 'offline') return '自動保存：待機中';
+    return '自動保存：ON';
+}
+function syncDialog() {
+    const s = window.BF_DECK_SYNC.status();
+    const when = s.syncedAt ? new Date(s.syncedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    const info = !s.configured
+        ? 'GitHub トークンを1回設定すると、デッキを保存するたびに非公開リポジトリ（PJ_buddyfight-app / decks ブランチ）へ自動で保存・同期します。'
+        : `${s.message || '設定済み'}${when ? `（最終同期 ${when}）` : ''}`;
+    dialog.innerHTML = `<header><h2>デッキの自動保存</h2></header>
+        <p>${esc(info)}</p>
+        <label>GitHub トークン<input id="syncToken" type="password" placeholder="${s.configured ? '変更するときだけ入力' : 'github_pat_...'}"></label>
+        <p><small><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHubでトークンを作る</a>（対象: PJ_buddyfight-app / Contents: Read and write）</small></p>
+        <nav>${button('close', '閉じる')}${s.configured ? button('sync-now', '今すぐ同期') + button('sync-clear', '解除') : ''}${button('sync-save', '保存して同期', 'primary')}</nav>`;
+    dialog.showModal();
+}
 function library() {
     d = null;
     draft(null);
@@ -223,7 +245,7 @@ function library() {
     window.scrollTo(0, 0);
     main.innerHTML = `<header class="hero"><div><small>DECK LIBRARY</small><h1>自分のデッキ</h1></div>${button('new', '＋ 新規作成', 'primary')}</header>
     <nav class="library-actions"><a href="${matchUrl()}">‹ ${args.has('mode') ? 'デッキ選びへ' : '対戦メニューへ'}</a>
-    ${decks.length ? button('export', '書き出す') : ''}${button('import', '読み込む')}
+    ${decks.length ? button('export', '書き出す') : ''}${button('import', '読み込む')}${window.BF_DECK_SYNC ? button('sync', syncLabel()) : ''}
     <input type="file" id="backup" hidden accept=".json"></nav>
     <nav class="interest-entry">${button('interests', '★ 気になったカード一覧　'+marks.length+'種類')}</nav>
     <div class="cards">${decks.map((x, i) => box(x, i)).join('') || '<p>まだデッキがありません。新しく作るか、下のデッキをコピーできます。</p>'}</div>
@@ -502,6 +524,21 @@ document.onclick = async (e) => {
             };
             return input.click();
         }
+        case 'sync':
+            return syncDialog();
+        case 'sync-save': {
+            const v = $('#syncToken')?.value.trim();
+            dialog.close();
+            if (v) await window.BF_DECK_SYNC.setToken(v);
+            else await window.BF_DECK_SYNC.sync();
+            return;
+        }
+        case 'sync-now':
+            dialog.close();
+            return window.BF_DECK_SYNC.sync();
+        case 'sync-clear':
+            dialog.close();
+            return window.BF_DECK_SYNC.setToken('');
         case 'new':
             return choose();
         case 'exit':
@@ -645,6 +682,13 @@ else if (args.has('new')) choose();
 else if (args.has('stars')) interests();
 else library();
 
+window.addEventListener('bf:decks-synced', async (e) => {
+    const btn = $('[data-do="sync"]');
+    if (btn) btn.textContent = syncLabel();
+    if (!e.detail?.updated) return;
+    ({ decks, version } = await load('/my-decks'));
+    if (!d && !$('#mark-status')) library();
+});
 window.addEventListener('hashchange', () => {
     if (!importTimer()) return;
     refreshMarks();
