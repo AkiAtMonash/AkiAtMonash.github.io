@@ -193,6 +193,7 @@ function forget(no) {
     synchronize();
 }
 function interests() {
+    document.body.classList.remove('editing');
     const groups = new Map();
     for (const no of marks) {
         const c = numberIndex.get(no);
@@ -239,6 +240,7 @@ function syncDialog() {
     dialog.showModal();
 }
 function library() {
+    document.body.classList.remove('editing');
     d = null;
     draft(null);
     $('#toast').hidden = true;
@@ -257,11 +259,13 @@ function box(x, i, sample = false) {
     <nav>${sample ? button('copy:' + i, 'コピーして編集') : button('edit:' + i, '編集') + button('delete:' + i, '削除') + (ready(x) ? button('play:' + i, '対戦へ', 'primary') : '')}</nav></article>`;
 }
 function choose() {
+    document.body.classList.remove('editing');
     main.innerHTML = `<header>${button('back', '‹ 一覧')}<h1>フラッグを選ぶ</h1></header>
     <nav class="interest-entry">${button('interests','★ 気になったカード一覧　'+marks.length+'種類')}</nav>
     <div class="flags">${flags.map((f, i) => button('flag:' + i, pic(f) + f.name)).join('')}</div>`;
 }
 function edit(x, i = -1) {
+    document.body.classList.add('editing');
     window.scrollTo(0, 0);
     index = i;
     d = structuredClone(x);
@@ -270,9 +274,9 @@ function edit(x, i = -1) {
     toCustom = false;
     before = JSON.stringify(d);
     main.innerHTML = `<header>${button('exit', '‹ 一覧')}<h1 class="grow">${esc(d.name) || '新しいデッキ'}</h1>${button('save', '保存', 'primary')}</header>
-    <section><div class="browse grow"><div id="into" hidden><strong>カスタム枠に入れるカード</strong>${button('custom-done', '終わる', 'primary')}</div><nav><input type="search" placeholder="カード名・属性・効果" aria-label="検索"><small id="hits"></small><div class="sort"><select id="sort" aria-label="並べ替え">${Object.entries(SORTS).map(([v, [t]]) => `<option value="${v}">${t}</option>`).join('')}</select>${button('desc', '↑')}</div></nav>
+    <section><div class="browse grow"><div id="into" hidden><strong>カスタム枠に入れるカード</strong>${button('custom-done', '終わる', 'primary')}</div><nav class="searchbar"><input type="search" placeholder="カード名・属性・効果" aria-label="検索"><small id="hits"></small>${button('toggle-filters', '絞込', 'filter-toggle')}<div class="sort"><select id="sort" aria-label="並べ替え">${Object.entries(SORTS).map(([v, [t]]) => `<option value="${v}">${t}</option>`).join('')}</select>${button('desc', '↑')}</div></nav>
     <div class="filters"><select id="world" aria-label="フラッグで絞り込む">${options(worlds.map((w) => [w, w]), 'フラッグ')}</select><select id="type" aria-label="種類で絞り込む">${options([['buddy', 'バディ候補'], ...Object.entries(TYPES)], '種類')}</select><select id="attr" aria-label="種族で絞り込む"><option value="">種族</option></select><select id="size" aria-label="サイズで絞り込む">${options([0, 1, 2, 3, 4].map((n) => [n, 'サイズ' + n]), 'サイズ')}</select><select id="rarity" aria-label="レアリティで絞り込む">${options([...RARITIES].reverse().map((r) => [r, r]), 'レアリティ')}</select>${button('packs', '', 'packbtn')}</div><div class="grid"></div></div>
-    <aside><header><h2>デッキ内容　<strong id="sum"></strong></h2><small id="status"></small></header><select id="flag" aria-label="デッキのフラッグ">${flags.map((f) => `<option ${f.name === d.flag ? 'selected' : ''}>${f.name}</option>`).join('')}</select><div id="buddy"></div><div class="list"></div><div id="custom"><header><h3></h3>${button('custom-add', '＋ カードを選ぶ')}</header><div class="bench"></div><nav>${button('move-in', 'そのまま入れる', 'primary grow')}${button('custom-out', '枠から外す', 'grow')}${button('unpick', 'やめる')}</nav></div></aside></section>
+    <aside><header><h2>デッキ内容　<strong id="sum"></strong></h2><small id="status"></small></header><div class="deck-meta"><select id="flag" aria-label="デッキのフラッグ">${flags.map((f) => `<option ${f.name === d.flag ? 'selected' : ''}>${f.name}</option>`).join('')}</select><div id="buddy"></div></div><div class="list"></div><div id="custom"><header><h3></h3>${button('custom-add', '＋ カードを選ぶ')}</header><div class="bench"></div><nav>${button('move-in', 'そのまま入れる', 'primary grow')}${button('custom-out', '枠から外す', 'grow')}${button('unpick', 'やめる')}</nav></div></aside></section>
     <nav class="mobile">${button('browse', 'カードを探す', 'active')}${button('contents', 'デッキ・バディ')}</nav>`;
     $('input[type=search]').oninput = filter;
     desc = false;
@@ -380,6 +384,12 @@ function filter() {
     $('[data-do=desc]').ariaLabel = desc ? '降順' : '昇順';
     for (const s of document.querySelectorAll('.filters > select')) s.classList.toggle('on', s.value !== '');
     $('.packbtn').classList.toggle('on', d.pack != null);
+    const activeFilters = [...document.querySelectorAll('.filters > select')].filter((s) => s.value !== '').length + (d.pack != null ? 1 : 0);
+    const ft = $('.filter-toggle');
+    if (ft) {
+        ft.textContent = activeFilters ? `絞込(${activeFilters})` : '絞込';
+        ft.classList.toggle('on', activeFilters > 0);
+    }
     $('#hits').textContent = type === 'buddy' ? '画像からバディを指定' : found.length + '種類';
     $('.packbtn').textContent = packName(d.pack);
     $('.grid').innerHTML =
@@ -574,6 +584,9 @@ document.onclick = async (e) => {
         case 'desc':
             desc = !desc;
             return filter();
+        case 'toggle-filters':
+            $('.browse')?.classList.toggle('filters-open');
+            return;
         case 'reset':
             clear();
             d.pack = null;
