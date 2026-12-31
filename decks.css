@@ -654,6 +654,8 @@ h1.grow {
 .to-custom .count span {
     color: #ffd400;
 }
+.interest-entry {margin:16px 0;flex-wrap:wrap}
+.interest-entry button{color:#ffdb84}
 .library-actions { flex-wrap: wrap; }
 .library-actions a { margin-right: auto; align-self: center; }
 .library-actions button { flex: none; font-size: 13px; padding: 8px 10px; }

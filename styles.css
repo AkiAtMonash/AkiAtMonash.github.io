@@ -308,6 +308,8 @@ button.primary:hover { background: #ff5270; }
 .flag { max-width: none; }
 .flag-stack { position: relative; }
 .flag-stack .card.on-flag { position: absolute; left: 35%; top: 10%; z-index: 1; }
+.flag-stack.dual .card.on-flag { left: -14%; }
+.flag-stack.dual .card.on-flag:last-child { left: 65%; }
 .flag-stack .card.on-flag.rested { transform: rotate(90deg) scale(0.8); }
 .set-row { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
 .set-row .card { width: calc(var(--cw) * 0.6); height: calc(var(--ch) * 0.6); }

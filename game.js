@@ -260,11 +260,12 @@ function cardEl(c, {onTap, noZoom, showKw, noPick} = {}) {
 }
 const backEl = () => { const e = document.createElement('div'); e.className = 'card face-down'; return e; };
 // 装備したアイテムはフラッグの上に少しずらして重ねる
-function flagStack(flagEl, itemEl) {
+function flagStack(flagEl, itemEl, second) {
     const st = document.createElement('div');
     st.className = 'flag-stack';
     st.append(flagEl);
     if (itemEl) { itemEl.classList.add('on-flag'); st.append(itemEl); }
+    if(second){st.classList.add('dual');second.classList.add('on-flag');st.append(second);}
     return st;
 }
 // 【設置】した魔法（ミッションカード）は、レフトの手前の「設置」の置き場に並べる
@@ -527,7 +528,7 @@ function side(p, el, mine) {
         left: tile('left monster-zone', 'レフト', f.left && placed(f.left, fieldOpts)),
         center: tile('center monster-zone', 'センター', f.center && placed(f.center, fieldOpts)),
         right: tile('right monster-zone', 'ライト', f.right && placed(f.right, fieldOpts)),
-        flag: tile(`flag${fighterTarget ? ' target' : ''}`, 'フラッグ／アイテム', flagStack(flagEl, f.item && placed(f.item, itemOpts))),
+        flag: tile(`flag${fighterTarget ? ' target' : ''}`, 'フラッグ／アイテム', flagStack(flagEl, f.item && placed(f.item, itemOpts), f.item2 && placed(f.item2,itemOpts))),
         set: tile('set', '設置', setRow(p.sets, {onTap: tap, noZoom: attacking})),
         buddy: tile('buddy', 'バディ', cardEl({...p.buddy, rest: p.buddyCalled})),  // バディコールしたら横向きにする
         gauge: tile('gauge', 'ゲージ', [gaugeStack(p.gauge, p.i), counter(p.gauge)]),
@@ -806,7 +807,7 @@ function closeZoom() { zoomCard = null; renderZoom(); }
 // 質問で送られてくるカードにはソウルの中身が付いていない。盤面の同じカード（uid）から中身を借りる
 function withSoul(c) {    if (!c || c.soulViews || !c.soul) return c;
     for (const p of S.players) {
-        for (const k of ['left', 'center', 'right', 'item']) {
+        for (const k of ['left', 'center', 'right', 'item','item2']) {
             const f = p.field[k];
             if (f && f.uid === c.uid && f.soulViews) return {...c, soulViews: f.soulViews};
         }
@@ -943,7 +944,15 @@ function showList(title, cards, back) {
     box.innerHTML = '';
     const grid = document.createElement('div');
     grid.className = 'list-grid';
-    for (const c of cards) grid.append(cardEl(c));
+    for (const c of cards) {
+        if (!c.dropAction) { grid.append(cardEl(c)); continue; }
+        const wrap = document.createElement('div');
+        const use = document.createElement('button');
+        use.textContent = c.dropAction;
+        use.onclick = () => { closeList(); act({t:'card',uid:c.uid}); };
+        wrap.append(cardEl(c), use);
+        grid.append(wrap);
+    }
     const closeList = () => { promptEl.classList.remove('active'); if (back) back(); };
     const close = document.createElement('button');
     close.textContent = back ? '戻る' : '閉じる';
@@ -1391,7 +1400,7 @@ function renderAttackArrows() {
         layer.append(svgNode('polygon', {points: head.map(p => `${p.x},${p.y}`).join(' '), fill: '#eaffff', filter: 'url(#attack-glow)'}));
     };
     const attackerField = (S.players[atkSeat] && S.players[atkSeat].field) || {};
-    const areaOfUid = uid => ['left', 'center', 'right', 'item'].find(k => attackerField[k] && attackerField[k].uid === uid) || '';
+    const areaOfUid = uid => ['left', 'center', 'right', 'item','item2'].find(k => attackerField[k] && attackerField[k].uid === uid) || '';
     const atkCenters = atk.map(a => ({...boxCenter(a), area: areaOfUid(+a.dataset.uid)}));
     if (atkCenters.length === 1) {
         // 単体攻撃：選んだカードから各対象へ矢印を出す

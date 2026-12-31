@@ -17,7 +17,7 @@ const pool = cards.filter((c) => c.type !== 'flag');
 const byId = new Map(pool.map((c) => [c.engineNo, c]));
 const get = (id) => byId.get(id);
 const esc = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
-const pic = (c) => `<img loading="lazy" src="${c.img}" alt="${esc(c.name)}">`;
+const pic = (c) => !c.img ? `<div class="noimg">${esc(c.name)}</div>` : `<img loading="lazy" src="${c.img}" alt="${esc(c.name)}">`;
 // 画像が無いカードは、名前だけの札にする
 document.addEventListener(
     'error',
@@ -49,7 +49,7 @@ pool.sort(
 );
 const rank = new Map(pool.map((c, i) => [c.engineNo, i]));
 // 絞り込みと並べ替え。レアリティは低い順
-const RARITIES = ['PRカード', 'デッキ商品', '並', '上', 'レア', 'ガチレア', '超ガチレア', 'バディレア', '究極レア'];
+const RARITIES = ['シークレット','PRカード', 'デッキ商品', '並', '上', 'レア', 'ガチレア', '超ガチレア', 'バディレア', '究極レア'];
 const used = new Set(pool.map((c) => c.world));
 const worlds = [...new Set([...flags.map((f) => f.name), ...used])].filter((w) => used.has(w));
 const SORTS = {
@@ -128,6 +128,94 @@ function ask(text, yes) {
 }
 // 表紙。選んでいないか、選んだカードをデッキから外したら、バディを使う
 const coverOf = (x) => (x.cover && (x.cards[x.cover] || x.cover === x.buddy) ? x.cover : x.buddy);
+const numberIndex = new Map(cards.flatMap(c => c.numbers.map(no => [no,c])));
+const markKey = 'deck-interests';
+function readMarks() {
+    try {
+        const old = JSON.parse(localStorage.getItem(markKey));
+        if (Array.isArray(old)) {
+            const valid = old.filter(no => numberIndex.has(no));
+            return {numbers:valid, changes:Object.fromEntries(valid.map(no => [no,true]))};
+        }
+        if (old && Array.isArray(old.numbers) && old.changes) return old;
+    } catch {}
+    return {numbers:[], changes:{}};
+}
+const saved = readMarks();
+const isStatic = Boolean(window.BF_DECKS_READY);
+const unique = numbers => [...new Map(numbers.filter(n => numberIndex.has(n)).map(n => [numberIndex.get(n), n])).values()];
+let marks = unique(saved.numbers), syncing = false, offline = false;
+function importTimer() {
+    const raw = new URLSearchParams(location.hash.slice(1)).get('timer');
+    if (raw === null) return false;
+    saved.numbers = raw.split(',').filter(n => numberIndex.has(n));
+    saved.changes = {};
+    history.replaceState(null, '', location.pathname + location.search);
+    return true;
+}
+function refreshMarks() {
+    marks = unique(saved.numbers);
+    try { localStorage.setItem(markKey, JSON.stringify(saved)); } catch {}
+    const entry = $('.interest-entry button');
+    if (entry) entry.textContent = '★ 気になったカード一覧　'+marks.length+'種類';
+    if ($('#mark-status')) interests();
+}
+if (importTimer()) refreshMarks();
+async function synchronize() {
+    if (isStatic || syncing || document.hidden || dialog.open) return;
+    syncing = true;
+    const sent = {...saved.changes};
+    try {
+        const response = await fetch('/my-marks', {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(sent),
+            signal:AbortSignal.timeout(5000)
+        });
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        const next = data.marks.filter(no => numberIndex.has(no) && saved.changes[no] !== false);
+        for (const [no,on] of Object.entries(sent)) if (saved.changes[no] === on) delete saved.changes[no];
+        const changed = offline || JSON.stringify(next)!==JSON.stringify(saved.numbers) || Object.keys(sent).length;
+        offline = false;
+        saved.numbers = next;
+        if (changed) refreshMarks();
+    } catch {
+        if (!offline) { offline = true; refreshMarks(); }
+    } finally { syncing = false; }
+}
+function forget(no) {
+    const card = numberIndex.get(no);
+    saved.numbers = saved.numbers.filter(n => {
+        if (numberIndex.get(n) !== card) return true;
+        saved.changes[n] = false;
+        return false;
+    });
+    refreshMarks();
+    synchronize();
+}
+function interests() {
+    const groups = new Map();
+    for (const no of marks) {
+        const c = numberIndex.get(no);
+        const world = c.type === 'flag' ? 'フラッグ' : c.world;
+        if (!groups.has(world)) groups.set(world, []);
+        groups.get(world).push(`<article><div class="row">${pic(c)}<div><small>${esc(no)}　${esc(c.typeJp)}</small><h2>${esc(c.name)}</h2></div></div>
+            <nav>${isStatic?'':button('forget:'+no,'外す')}${button('seed:'+no,'これでデッキを作る','primary')}</nav></article>`);
+    }
+    const statusText = isStatic
+        ? 'TaskTimerで★を付けたカード。星の変更は次にアプリから開いたときに反映されます。'
+        : (offline ? '同期を待っています。Macの対戦アプリで開くと自動で再接続します。' : 'TaskTimerで★を付けたカードが、同じWi-Fiで自動で届きます。');
+    main.innerHTML = `<header>${button('back','‹ 一覧')}<h1>気になったカード一覧</h1></header>
+        <p id="mark-status" role="status">${statusText}</p>
+        ${!marks.length?'<p>まだカードがありません。</p>':[...groups].map(([world,items])=>`<h2>${esc(world)}</h2><div class="cards">${items.join('')}</div>`).join('')}`;
+}
+function seedDeck(i) {
+    const c = numberIndex.get(i);
+    const choices = c.type==='flag' ? [c.name] : [...c.flags].sort((a,b)=>Number(b===c.world)-Number(a===c.world));
+    dialog.innerHTML = `<header><h2>これを使ってデッキを作る？</h2></header><p>${esc(c.name)}</p>
+        <label>フラッグ <select id="seedFlag">${choices.map(f=>`<option>${esc(f)}</option>`).join('')}</select></label>
+        <nav>${button('close','やめる')}${button('begin:'+i,'作る','primary')}</nav>`;
+    dialog.showModal();
+}
 function library() {
     d = null;
     draft(null);
@@ -137,6 +225,7 @@ function library() {
     <nav class="library-actions"><a href="${matchUrl()}">‹ ${args.has('mode') ? 'デッキ選びへ' : '対戦メニューへ'}</a>
     ${decks.length ? button('export', '書き出す') : ''}${button('import', '読み込む')}
     <input type="file" id="backup" hidden accept=".json"></nav>
+    <nav class="interest-entry">${button('interests', '★ 気になったカード一覧　'+marks.length+'種類')}</nav>
     <div class="cards">${decks.map((x, i) => box(x, i)).join('') || '<p>まだデッキがありません。新しく作るか、下のデッキをコピーできます。</p>'}</div>
     <h2>既存のデッキから作る</h2><div class="cards">${samples.map((x, i) => box(x, i, true)).join('')}</div>
 `;
@@ -146,7 +235,9 @@ function box(x, i, sample = false) {
     <nav>${sample ? button('copy:' + i, 'コピーして編集') : button('edit:' + i, '編集') + button('delete:' + i, '削除') + (ready(x) ? button('play:' + i, '対戦へ', 'primary') : '')}</nav></article>`;
 }
 function choose() {
-    main.innerHTML = `<header>${button('back', '‹ 一覧')}<h1>フラッグを選ぶ</h1></header><div class="flags">${flags.map((f, i) => button('flag:' + i, pic(f) + f.name)).join('')}</div>`;
+    main.innerHTML = `<header>${button('back', '‹ 一覧')}<h1>フラッグを選ぶ</h1></header>
+    <nav class="interest-entry">${button('interests','★ 気になったカード一覧　'+marks.length+'種類')}</nav>
+    <div class="flags">${flags.map((f, i) => button('flag:' + i, pic(f) + f.name)).join('')}</div>`;
 }
 function edit(x, i = -1) {
     window.scrollTo(0, 0);
@@ -158,7 +249,7 @@ function edit(x, i = -1) {
     before = JSON.stringify(d);
     main.innerHTML = `<header>${button('exit', '‹ 一覧')}<h1 class="grow">${esc(d.name) || '新しいデッキ'}</h1>${button('save', '保存', 'primary')}</header>
     <section><div class="browse grow"><div id="into" hidden><strong>カスタム枠に入れるカード</strong>${button('custom-done', '終わる', 'primary')}</div><nav><input type="search" placeholder="カード名・属性・効果" aria-label="検索"><small id="hits"></small><div class="sort"><select id="sort" aria-label="並べ替え">${Object.entries(SORTS).map(([v, [t]]) => `<option value="${v}">${t}</option>`).join('')}</select>${button('desc', '↑')}</div></nav>
-    <div class="filters"><select id="world" aria-label="フラッグで絞り込む">${options(worlds.map((w) => [w, w]), 'フラッグ')}</select><select id="type" aria-label="種類で絞り込む">${options([['buddy', 'バディ候補'], ...Object.entries(TYPES)], '種類')}</select><select id="attr" aria-label="種族で絞り込む"><option value="">種族</option></select><select id="size" aria-label="サイズで絞り込む">${options([0, 1, 2, 3].map((n) => [n, 'サイズ' + n]), 'サイズ')}</select><select id="rarity" aria-label="レアリティで絞り込む">${options([...RARITIES].reverse().map((r) => [r, r]), 'レアリティ')}</select>${button('packs', '', 'packbtn')}</div><div class="grid"></div></div>
+    <div class="filters"><select id="world" aria-label="フラッグで絞り込む">${options(worlds.map((w) => [w, w]), 'フラッグ')}</select><select id="type" aria-label="種類で絞り込む">${options([['buddy', 'バディ候補'], ...Object.entries(TYPES)], '種類')}</select><select id="attr" aria-label="種族で絞り込む"><option value="">種族</option></select><select id="size" aria-label="サイズで絞り込む">${options([0, 1, 2, 3, 4].map((n) => [n, 'サイズ' + n]), 'サイズ')}</select><select id="rarity" aria-label="レアリティで絞り込む">${options([...RARITIES].reverse().map((r) => [r, r]), 'レアリティ')}</select>${button('packs', '', 'packbtn')}</div><div class="grid"></div></div>
     <aside><header><h2>デッキ内容　<strong id="sum"></strong></h2><small id="status"></small></header><select id="flag" aria-label="デッキのフラッグ">${flags.map((f) => `<option ${f.name === d.flag ? 'selected' : ''}>${f.name}</option>`).join('')}</select><div id="buddy"></div><div class="list"></div><div id="custom"><header><h3></h3>${button('custom-add', '＋ カードを選ぶ')}</header><div class="bench"></div><nav>${button('move-in', 'そのまま入れる', 'primary grow')}${button('custom-out', '枠から外す', 'grow')}${button('unpick', 'やめる')}</nav></div></aside></section>
     <nav class="mobile">${button('browse', 'カードを探す', 'active')}${button('contents', 'デッキ・バディ')}</nav>`;
     $('input[type=search]').oninput = filter;
@@ -239,7 +330,7 @@ function filter() {
         (c) =>
             // フラッグを選んだときは、いまのデッキで使えないカードも見られる
             (world ? c.world === world : allowed(c, d.flag)) &&
-            (!rarity || c.arts[rarity]) &&
+            ( !rarity || Object.hasOwn(c.arts,rarity)) &&
             inPack(c, d.pack) &&
             (size === '' || (c.type === 'monster' && c.size === Number(size))) &&
             (!type || c.type === type || (type === 'buddy' && c.buddy)) &&
@@ -317,7 +408,7 @@ function update() {
     }
 }
 // デッキとカスタム枠を合わせて、もう上限か
-const fullBoth = (id) => !allowed(get(id), d.flag) || (d.cards[id] || 0) + (d.custom[id] || 0) >= get(id).limit;
+const fullBoth = (id) => !allowed(get(id), d.flag) || (d.cards[id] || 0) + (d.custom[id] || 0) >= (get(id).king && get(id).world !== d.flag ? 1 : get(id).limit);
 // もう1枚入れられないか
 function full(id) {
     const n = d.cards[id] || 0;
@@ -376,6 +467,17 @@ document.onclick = async (e) => {
     if (!b) return;
     const [a, id] = b.dataset.do.split(':');
     switch (a) {
+        case 'interests': interests(); return synchronize();
+        case 'forget': return forget(id);
+        case 'seed': return seedDeck(id);
+        case 'begin': {
+            const c = numberIndex.get(id), flag = $('#seedFlag').value;
+            dialog.close();
+            edit({flag,name:'',buddy:'',cards:c.type==='flag'?{}:{[c.engineNo]:1},pack:null});
+            before='';
+            update();
+            return;
+        }
         case 'export': {
             const link = document.createElement('a');
             link.href = URL.createObjectURL(new Blob([JSON.stringify({ decks })], { type: 'application/json' }));
@@ -530,7 +632,7 @@ const left = draft();
 const want = decks[args.get('edit')] ? Number(args.get('edit')) : -1;
 const from = samples[args.get('copy')];
 const usable = left?.d && flags.some((f) => f.name === left.d.flag) && Object.keys({ ...left.d.cards, ...left.d.custom }).every(get) && (!left.d.buddy || get(left.d.buddy));
-const direct = want >= 0 || from || args.has('new');
+const direct = want >= 0 || from || args.has('new') || args.has('stars');
 const same = want >= 0 && left?.index === want && left.version === version;
 if (usable && (!direct || same || !(await ask(`保存していないデッキ「${esc(left.d.name) || '新しいデッキ'}」が残っています。消して、選んだ方を開きますか？`, '消して開く')))) {
     // 控えの後に一覧が変わっていたら、どのデッキの続きか分からないので新しいデッキにする
@@ -540,4 +642,19 @@ if (usable && (!direct || same || !(await ask(`保存していないデッキ「
 } else if (want >= 0) edit(decks[want], want);
 else if (from) edit({ ...from, name: from.name + 'のコピー', pack: null });
 else if (args.has('new')) choose();
+else if (args.has('stars')) interests();
 else library();
+
+window.addEventListener('hashchange', () => {
+    if (!importTimer()) return;
+    refreshMarks();
+    if (!d) interests();
+});
+if (!isStatic) {
+    synchronize();
+    document.addEventListener('visibilitychange', synchronize);
+    window.addEventListener('focus', synchronize);
+    setInterval(() => {
+        if ($('#mark-status') || $('.interest-entry') || Object.keys(saved.changes).length) synchronize();
+    }, 4000);
+}

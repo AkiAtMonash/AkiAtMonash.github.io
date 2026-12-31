@@ -3,6 +3,7 @@
 globalThis.deckRules = ({ cards, samples, packs }) => {
     const flags = cards.filter((c) => c.type === 'flag');
     const byId = new Map(cards.filter((c) => c.type !== 'flag').map((c) => [c.engineNo, c]));
+    const limit = (c, flag) => c.king && c.world !== flag ? 1 : c.limit;
     function valid(d, draft = false) {
         if (
             !d ||
@@ -22,7 +23,7 @@ globalThis.deckRules = ({ cards, samples, packs }) => {
         let count = 0;
         for (const [id, n] of Object.entries(d.cards)) {
             const c = byId.get(id);
-            if (!c?.flags.includes(d.flag) || !Number.isInteger(n) || n < 1 || n > c.limit) return false;
+            if (!c?.flags.includes(d.flag) || !Number.isInteger(n) || n < 1 || n > limit(c, d.flag)) return false;
             if (c.limit === 1 && d.cards[d.buddy] === 4) return false;
             count += n;
         }
@@ -31,7 +32,7 @@ globalThis.deckRules = ({ cards, samples, packs }) => {
             if (typeof d.custom !== 'object' || Array.isArray(d.custom)) return false;
             for (const [id, n] of Object.entries(d.custom)) {
                 const c = byId.get(id);
-                if (!c?.flags.includes(d.flag) || !Number.isInteger(n) || n < 1 || n + (d.cards[id] || 0) > c.limit) return false;
+                if (!c?.flags.includes(d.flag) || !Number.isInteger(n) || n < 1 || n + (d.cards[id] || 0) > limit(c, d.flag)) return false;
             }
         }
         return draft || count >= 50;
