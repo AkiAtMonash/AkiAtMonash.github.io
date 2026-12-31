@@ -3,7 +3,7 @@
 // 改定前の基本ルール（先攻1ターン目のドローなど）は、詳細ルール ver.3.10 の「2018/6/2 適用 ルール変更について」から逆にたどった。
 
 const AREAS = ['left', 'center', 'right'];
-const AN = {left: 'レフト', center: 'センター', right: 'ライト', item: 'アイテム'};
+const AN = {left: 'レフト', center: 'センター', right: 'ライト', item: 'アイテム',item2:'アイテム2'};
 // 旗はキャラクター画像ではなく、公式カードリストの標準的な旗カードを表示する。
 // スターターデッキがあるワールドは、そのデッキの旗を優先する。
 const FLAG_CARD = {
@@ -17,6 +17,8 @@ const FLAG_CARD = {
   'エンシェントワールド': 'PR/0141',
   'ヒーローワールド': 'PR/0145',
   'ドラゴン・アイン': 'PR/0146',
+  '百鬼夜行': 'H-TD02/0017',
+  'スタードラゴンワールド': 'H-TD01/0018',
 };
 // 日本語版の画像は public/cardImages/jp/ に保存したものを使う（fetch-images.js、または Fandom wiki から保存）
 // 保存していない画像は送らない（画面では文字だけのカードになる）。あとから足した画像もサーバーを止めずに使えるよう、無いことは覚えない
@@ -125,7 +127,7 @@ const DECKS = [
 
 // castDelay: 魔法・必殺技を使ったとき、両者に見せるため効果の前後で待つミリ秒（テストでは0）
 // botSeat: 外から操作する席（BOT_SEAT）。その席にはデッキを聞かず、もう一方の人が「ランダム」か指定で決める
-function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state = null, seed = null, firstSeed = null, child = [], elementary = [], think = false, idle = true, legacyCont = false} = {}) {
+function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state = null, seed = null, firstSeed = null, saturday = null, child = [], elementary = [], think = false, idle = true, legacyCont = false} = {}) {
   let G, uid = 0, busy = false, promptSeq = 0, fxSeq = 0, lastIdle = {snap: null, acts: []};
   // 「1手戻す」の戻り先。人が操作を始めた時点の盤面を積む（ボットの手と前のターンは積まない）
   let undoStack = [];
@@ -2546,20 +2548,19 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }});
   def('BT05/0135', {name: 'カードバーン', type: 'monster', size: 1, pow: 4000, crit: 1, def: 3000, attr: ['ブレイブマシン'], world: 'ヒーローワールド',
     text: ['■【起動】ゲージ４を払い、君の場の「カードライノ」と「カードサーペント」とこのカードをドロップゾーンに置いてよい。そうしたら、君のデッキか手札から「アルティメット・カードバーン」を『搭乗』させる。デッキを見たら、デッキをシャッフルする。', '『搭乗』〔ゲージ２を払う〕'],
-    acts: (p, c) => p.gauge.length >= 6 && fieldCards(p).some(x => x.d.name === 'カードライノ') && fieldCards(p).some(x => x.d.name === 'カードサーペント') ? [{
+    ride:true, rideCost:{gauge:2},
+    acts: (p, c) => p.gauge.length >= 4 && fieldCards(p).some(x => x.d.name === 'カードライノ') && fieldCards(p).some(x => x.d.name === 'カードサーペント') ? [{
       label: '【起動】カードライノとカードサーペントと共に搭乗',
       value: async p => {
         const rhino = fieldCards(p).find(x => x.d.name === 'カードライノ');
         const serp = fieldCards(p).find(x => x.d.name === 'カードサーペント');
         await pay(p, {gauge: 4});
         for (const x of [rhino, serp, c]) if (x && areaOf(x)) toDrop(x);
-        // 「アルティメット・カードバーン」はこの商品には入っていないので、見つかった時だけ呼ぶ
         const t = [...p.hand, ...p.deck].find(x => x.d.name === 'アルティメット・カードバーン');
         if (!t) { log('アルティメット・カードバーンが見つからない'); return; }
         if (p.deck.includes(t)) { remove(p.deck, t); shuffle(p.deck); }
         else remove(p.hand, t);
-        await pay(p, {gauge: 2});
-        const area = await askCallArea(p, t); if (area) { p.hand.push(t); await call(p, t, area, false, p.hand, {free: true}); }
+        await placeTransformed(p,t,{},'搭乗');
       }}] : []});
 
   // ----- PP01（パーフェクトパック）-----
@@ -3544,7 +3545,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   const isStar = c => !!c && c.d.attr.includes('星');
   const isHeroAttr = c => !!c && c.d.attr.includes('ヒーロー');
   const hasFist = c => !!c && c.d.type === 'item' && c.d.name.includes('拳');
-  const isBuddyMonster = (p, c) => !!c && c.d.type === 'monster' && c.d.name === p.buddyName;
+  const isBuddyMonster = (p, c) => !!c && c.d.type === 'monster' && (c.d.name === p.buddyName || p.blackBuddy===G.turnNo&&G.phase==='attack'&&hBlackKnight(c)&&!!areaOf(c));
   def('PR/0003', {name: 'ドラゴン・ハート', type: 'spell', counter: true, attr: ['ドラゴン'], world: 'ドラゴンワールド', cost: {gauge: 3},
     text: ['■君の場にバディモンスターがいて、相手が必殺技を使ったなら使える。', '■【使用コスト】ゲージ３を払う。', '■【対抗】そのターン中、次にその必殺技によって君のライフが０になるなら、君のライフは１になる！'],
     can: p => !!G.resp && !!G.resp.impact && G.resp.by === foe(p) && monsters(p).some(x => isBuddyMonster(p, x)),
@@ -4781,9 +4782,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
         await pay(p, sdCost(t));
         remove(p.drop, t); t.soul.push(c, ...c.soul.splice(0)); p.field[area] = t;
         log(`${p.name}：${c.d.name} の上に ${t.d.name} を重ねてコール`);
-        while (monsters(p).reduce((s, x) => s + sizeOf(x), 0) > 3) {
+        while (monsters(p).reduce((s, x) => s + sizeOf(x), 0) > hSizeLimit(p)) {
           const cands = monsters(p).filter(x => x !== t && x.d.type === 'monster');
-          const x = cands.length ? await pick(p, 'サイズ合計が3を超えた。ドロップに置くモンスターを選ぶ', cands) : t;
+          const x = cands.length ? await pick(p, 'サイズ合計が上限を超えた。ドロップに置くモンスターを選ぶ', cands) : t;
           toDrop(x); log(`${x.d.name} をドロップへ（サイズ超過）`);
         }
         if (t.d.onCall) await t.d.onCall(p, t);
@@ -5365,6 +5366,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   const num = v => v === Infinity ? '∞' : v;  // 画面に送る数値（∞は JSON にできないので文字にする）
   const val = (c, k, au) => {
     let n = (c.d[k] || 0) + (c.tm[k] || 0) + (c.bm[k] || 0) + (c.km?.[k] || 0) + (au || aura(c))[k];
+    if(c.weakenUntil>=G.turnNo)n-=k==='crit'?2:3000;
     // デスルーラー アーレア：このカードの前の相手モンスターの防御力を－3000
     if (k === 'def') {
       const a = areaOf(c), o = G.p[1 - c.owner];
@@ -5393,6 +5395,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // 場で変わるサイズ（ガイラムランスの「バディが煉獄騎士団ならサイズ−１」など）
   const sizeOf = c => {
     const p = G.p[c.owner];
+    if(c.zeroSize)return 0;
+    if(c.zeroSource&&fieldCards(p).some(t=>t.uid===c.zeroSource))return 0;
     // 竜騎士 ナポレオン：能力でコールしたモンスターは、ナポレオンが場にいる間だけサイズ０（Q339）
     if (c.sizeFromNapoleon && monsters(p).some(x => x.d.name === '竜騎士 ナポレオン')) return 0;
     if (c.sizeFix != null) return Math.max(0, c.sizeFix);
@@ -5410,7 +5414,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (abilityOff(c)) return [];
     let list = [...new Set([...c.d.kw, ...(c.tm.kw || []), ...(c.bm.kw || []), ...(au || aura(c)).kw])];
     // デスタリカは『ソウルガード』を得られない
-    if (c.d.noSoulGuard) list = list.filter(k => k !== 'ソウルガード');
+    if (c.d.noSoulGuard || c.tm.noSoulGuard === G.turnNo) list = list.filter(k => k !== 'ソウルガード');
     // 黒騎士 ゴルドレッド・白鷺拍子：攻撃してきたカードの『貫通』をそのターン中無効化する
     if (c.tm.noPierce === G.turnNo) list = list.filter(k => k !== '貫通');
     // デュラハンの号令：そのターン中、後から出た《ワイダーサカー》も２回攻撃（Q359・Q1164）
@@ -5427,24 +5431,33 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   const allMonsters = () => [...monsters(G.p[0]), ...monsters(G.p[1])];
   // sets: 【設置】した魔法（場に置いたままのミッションカード）
   // asMonster のアイテムは monsters にも入るので、同じカードを二重に数えない
-  const fieldCards = p => { const f = p.field, o = []; if (f.left) o.push(f.left); if (f.center) o.push(f.center); if (f.right) o.push(f.right); if (f.item) o.push(f.item); for (const s of p.sets) if (s) o.push(s); return o; };
+  const fieldCards = p => { const f = p.field, o = []; if (f.left) o.push(f.left); if (f.center) o.push(f.center); if (f.right) o.push(f.right); if (f.item) o.push(f.item); if (f.item2) o.push(f.item2); for (const s of p.sets) if (s) o.push(s); return o; };
   const allField = () => [...fieldCards(G.p[0]), ...fieldCards(G.p[1])];
-  const areaOf = c => { const p = G.p[c.owner], f = p.field; return f.left === c ? 'left' : f.center === c ? 'center' : f.right === c ? 'right' : f.item === c ? 'item' : p.sets.includes(c) ? 'set' : undefined; };
+  const areaOf = c => { const p = G.p[c.owner], f = p.field; return f.left === c ? 'left' : f.center === c ? 'center' : f.right === c ? 'right' : f.item === c ? 'item' : f.item2 === c ? 'item2' : p.sets.includes(c) ? 'set' : undefined; };
   // 「〜の上に重ねる」コールの相手。モンスターのエリアにいる、名前を含むモンスターだけ（アイテムは重ね先にしない）。
   // センターにコールできないカード（バーンエナジー）は、センターのモンスターを重ね先にしない
   const stackTargets = (p, c) => !c.d.stackOn ? [] : monsters(p).filter(x =>
-    x.d.type === 'monster' && (x.d.name.includes(c.d.stackOn) || x.d.attr.includes(c.d.stackOn))
+    x.d.type === 'monster' && (c.d.stackTest?c.d.stackTest(x):x.d.name.includes(c.d.stackOn) || x.d.attr.includes(c.d.stackOn) || c.d.stackAlso&&hAttr(x,c.d.stackAlso))
     && !(c.d.noCenter && areaOf(x) === 'center'));
   const canStack = (p, c) => stackTargets(p, c).length > 0;
   // 相手の場のモンスターの能力を無効化する（妖精王 オベロン）。場のモンスターだけが対象
+  const hSizeLimit = p => p.sets.some(x=>x.d.throne) ? 4 : 3;
+  const throneGuard = c => G.p[c.owner].field.item===c && hSizeLimit(G.p[c.owner])===4;
+  const ignoreOwnCenter = (p,c) => c.d.attackWithCenter || (c.d.centerWider&&hAttr(p.field.center,'ワイダーサカー')) || (c.d.centerBigAttack&&p.field.center&&sizeOf(p.field.center)===3) || (c.transformed && c.d.quartetWeapon && hAttr(p.field.center,'カルテットファイブ'));
   const abilityOff = c => {
+    if(c && (c.d.alwaysActive || c.d.throne))return false;
+    if(c && areaOf(c) && G.p[1-c.owner].sets.some(x=>x.d.muteOpposite?.(G.p[1-c.owner])))return true;
     if (!c || c.d.type !== 'monster') return false;
     if (G.noAbilities) return true;  // 大魔法 ラグナロク：無効化されるのは「場のモンスターの能力」だけ
+    if(c.d.size<=2 && G.battle?.atk){
+      const b=G.battle, other=b.atk.includes(c)?[b.target]:b.target===c?b.atk:[];
+      if(other.some(x=>x && x!=='fighter' && x.d.attr.includes('ネオドラゴン') && x.soul.some(y=>y.d.sealSmall)))return true;
+    }
     if (!areaOf(c) || areaOf(c) === 'set') return false;
     const o = G.p[1 - c.owner];
     return fieldCards(o).some(x => x !== c && x.d.disableFoeAbilities && x.d.disableFoeAbilities(o, x));
   };
-  const chargeTop = (p, n) => { p.gauge.push(...p.deck.splice(0, n)); check(); };
+  const chargeTop = (p, n) => { const cards=p.deck.splice(0,n);p.gauge.push(...cards);if(cards.length)hGaugeAdded(p);check(); };
   // ライフを払う（コスト・能力）。払ったことが分かるよう、ダメージとは別の演出（lifeCost）を出す
   const payLife = (p, n) => {
     p.life -= n;
@@ -5463,7 +5476,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       for (const x of c.soul.splice(0)) zone.push(x);
       log(`${c.d.name} を手札に戻した`); return;
     }
-    if (c.d.noHandReturn && G.p.some(q => q.hand === zone)) { log(`${c.d.name} は手札に戻らない`); return; }
+    if ((c.d.noHandReturn || hProtectedDead(p,c) || throneGuard(c)) && G.p.some(q => q.hand === zone)) { log(`${c.d.name} は手札に戻らない`); return; }
     // アーマナイト・イーグル “A”：ソウルにある間、君の《武器》は手札に戻せない
     if (zone === p.hand && c.d.type === 'item' && c.soul.some(s => s.d.soulProtectWeapon)) { log(`${c.d.name} は手札に戻らない（アーマナイト・イーグル “A”）`); return; }
     // グミスライム：相手のモンスターは手札に戻せない
@@ -5471,11 +5484,24 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       log(`${c.d.name} は手札に戻らない`); return;
     }
     if (a === 'set') remove(p.sets, c); else p.field[a] = null;
-    c.dieAtFoeTurnEnd = false;
-    if (a !== 'set' && c.d.lifelink && !c.holdLink) G.links.push(c);
+    if(a==='item'&&p.field.item2){p.field.item=p.field.item2;delete p.field.item2;}
+    if(a==='item2')delete p.field.item2;
+    if(zone===p.hand&&hAttr(c,'竜騎士'))for(const s of p.sets)if(s.d.onKnightBack)(G.drawTriggers||=[]).push(s);
+    if(zone===p.drop&&c.d.onMilled)(G.drawTriggers||=[]).push(c);
+    hRestored(c);
+    c.dieAtFoeTurnEnd = false;delete c.zeroSource;delete c.zeroSize;delete c.weakenUntil;
+    if (a !== 'set' && c.d.lifelink && !c.holdLink&&!c.tm.noLink&&!c.d.suppressLink?.(p)) G.links.push(c);
     p.drop.push(...c.soul.splice(0)); c.tm = {}; c.bm = {}; c.rest = false;
     if (zone === p.hand) c.known = true; else delete c.known;
     zone.push(c);
+    if(a==='set'&&zone===p.drop&&c.d.onSetLeft)(G.drawTriggers||=[]).push(c);
+    if(zone===p.hand)hHandGain(p);
+    if(AREAS.includes(a)&&G.phase==='attack'&&p.hand.some(t=>t.id==='H-PP01/0065'))(G.drawTriggers||=[]).push({owner:p.i,left:true});
+    if(AREAS.includes(a)&&G.phase==='attack'&&G.turn===p.i){
+      for(const s of fieldCards(p))if(s.d.onAllyLeft&&p.used[s.uid]!==G.turnNo){
+        p.used[s.uid]=G.turnNo;(G.drawTriggers||=[]).push(s);
+      }
+    }
     // Ｄ・Ｒ・システム／竜剣 ドラムソード：君のモンスターが手札かデッキに戻った時（1ターンに1回）
     if (c.d.type === 'monster' && (zone === p.hand || zone === p.deck)) {
       for (const s of [...fieldCards(p)]) if (s.d.onMonsterReturn && p.used[s.uid] !== G.turnNo) {
@@ -5487,6 +5513,20 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // 場から離れるとき、『ソウルガード』を使うかを持ち主に聞く（使えばソウル１枚を捨てて場に残る）
   async function leave(c, fn) {
     if (!areaOf(c)) return true;  // 【対抗】で先に場を離れていたら、何もしない
+    if(c.d.backSoul&&c.soul.length>=2){
+      const p=G.p[c.owner];let stay=false;
+      await ability(p,c,async()=>{stay=await hBackSoul(p,c);},c.d.text);if(stay)return false;
+    }
+    if(hRage(c)){
+      const p=G.p[c.owner],s=monsters(p).find(x=>x!==c&&x.d.saveRage);
+      if(s&&await hConfirm(p,'代わりに'+s.d.name+'をドロップ？')){await ability(p,s,()=>toDrop(s),s.d.text);return false;}
+    }
+    if(c.d.stayCost&&canPay(G.p[c.owner],c.d.stayCost,c)){
+      const p=G.p[c.owner];
+      if(await hConfirm(p,c.d.stayCost.discard?'手札2枚とゲージ1を払って残る？':'ゲージ2を払って残る？')){
+        await ability(p,c,()=>pay(p,c.d.stayCost),c.d.text);return false;
+      }
+    }
     if (has(c, 'ソウルガード') && c.soul.length) {
       let use = false;
       // キーワード能力も「能力発動」で見せる（説明文はキーワード名だけ）
@@ -5513,8 +5553,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   }
   // 場のモンスターのサイズ合計が3を超えたら、持ち主が3以下になるまでドロップに置く
   async function fixSize(p) {
-    while (!G.over && monsters(p).reduce((s, x) => s + sizeOf(x), 0) > 3) {
-      const x = await pick(p, 'サイズ合計が3を超えた。ドロップに置くモンスターを選ぶ', monsters(p).filter(x => x.d.type === 'monster'));
+    while (!G.over && monsters(p).reduce((s, x) => s + sizeOf(x), 0) > hSizeLimit(p)) {
+      const x = await pick(p, 'サイズ合計が上限を超えた。ドロップに置くモンスターを選ぶ', monsters(p).filter(x => x.d.type === 'monster'));
       if (!x) break;
       toDrop(x); log(`${x.d.name} をドロップへ（サイズ超過）`);
       await flushLinks();
@@ -5523,10 +5563,11 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // 『ライフリンク』：場から離れたら持ち主にダメージ（即死なら負け）。自動能力なので相手は【対抗】を使える（詳細ルール ver.2.01 ⑤）
   async function lifelink(c) {
     const p = G.p[c.owner];
+    if (c.d.size===3 && hAttr(c,'怒羅魂頭') && fieldCards(p).some(x=>x.d.suppressDragonLink&&!abilityOff(x))) return;
     const kw = c.d.lifelink === 'lose' ? '『ライフリンク即死』' : `『ライフリンク${c.d.lifelink}』`;
     await trigger(p, c, async () => {
       if (c.d.lifelink === 'lose') { p.lost = true; log(`${p.name}：ライフリンク即死`); check(); }
-      else { log(`${c.d.name} のライフリンク`); await damage(p, c.d.lifelink); }
+      else { log(`${c.d.name} のライフリンク`); await damage(p, Math.max(0,c.d.lifelink-(hAttr(c,'ネイキッドドラゴン')?fieldCards(p).filter(x=>x.d.reduceNaked).length:0))); }
     }, [kw], 'のライフリンク');
   }
   async function flushLinks() { while (G.links.length && !G.over) await lifelink(G.links.shift()); }
@@ -5543,7 +5584,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   function addFromDrop(p, list) {
     for (const x of list || []) {
       if (!p.drop.includes(x)) continue;  // 【対抗】で先にドロップを離れていたら飛ばす
-      remove(p.drop, x); x.known = true; p.hand.push(x); log(`${p.name}：${x.d.name} をドロップから手札に加えた`);
+      remove(p.drop, x); x.known = true; p.hand.push(x); hHandGain(p); log(`${p.name}：${x.d.name} をドロップから手札に加えた`);
     }
   }
   function fromDropEffect(f, title, max) {
@@ -5558,7 +5599,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   async function searchDeck(p, f, title, cancel) {
     const t = p.deck.filter(f);
     const x = t.length && await pick(p, title, uniqueCards(t), cancel);
-    if (x) { remove(p.deck, x); x.known = true; p.hand.push(x); log(`${p.name}：デッキから ${x.d.name} を手札に加えた`); }
+    if (x) { remove(p.deck, x); x.known = true; p.hand.push(x); hHandGain(p); log(`${p.name}：デッキから ${x.d.name} を手札に加えた`); }
     shuffle(p.deck);
   }
   // 公式ルールではジャンケンは1回で決着。勝ったときだけ『貫通』を得る（あいこ・負けでは得られない）
@@ -5578,7 +5619,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const arr = [...G.battle.atk, G.battle.target];
     // 防御力を持つアイテム（ゴルドリッター）を装備したファイターへの攻撃では、そのアイテムもバトル中のカード（公式Q325）
     const it = G.battle.target === 'fighter' && G.battle.def.field.item;
-    if (it && it.d.asMonster) arr.push(it);
+    if (it && (it.d.asMonster||it.transformed)) arr.push(it);
     return arr.filter(c => c && c !== 'fighter' && areaOf(c));
   };
   const log = s => { G.log.unshift(s); G.log.length = Math.min(G.log.length, 300); };
@@ -5664,7 +5705,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // noCenter のカード（迅雷騎士団 ブロードソード・ドラゴン）はセンターを選べない
   async function askCallArea(p, c, queue) {
     // 爆斧 リクドウ斬魔：センターにコールできない。決戦闘技 MAJI斬魔：サイズ２以下をセンターにコールできない
-    const noCenter = (c.d.noCenter)
+    const noCenter = c.d.noCenter||G.p.some(q=>q.sets.some(s=>s.d.banCenter))
       || (p.field.item && p.field.item.d.noCenterCall)
       || (sizeOf(c) <= 2 && G.p.some(q => q.sets.some(s => s.d.noCenterSmall)));
     return ask(p, 'コールするエリアを決めよう！', AREAS.filter(a => !(noCenter && a === 'center') && !(c.d.onlyArea && a !== c.d.onlyArea)).map(a => ({label: AN[a], value: a, target: {area: a, owner: p.i}})), true, c,
@@ -5679,6 +5720,14 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       if (!pickT) return;
       await call(p, c, areaOf(pickT), buddy, from, opts);
       return;
+    }
+    if(m.d.optionalNeo&&!opts.stack){
+      const t=await pick(p,'重ねるネオドラゴン（キャンセルで通常コール）',monsters(p).filter(x=>hNeo(x)&&sizeOf(x)>=2),true);
+      if(t)return call(p,c,areaOf(t),buddy,from,{...opts,stack:true});
+    }
+    if(m.d.optionalJack&&!opts.stack){
+      const t=await pick(p,'重ねるジャックナイフ（キャンセルで通常コール）',monsters(p).filter(hJack),true);
+      if(t)return call(p,c,areaOf(t),buddy,from,{...opts,stack:true});
     }
     const a = await askCallArea(p, m);
     if (a) await call(p, c, a, buddy, from, opts);
@@ -5715,7 +5764,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const seed0 = typeof seed === 'number' ? seed | 0 : typeof firstSeed === 'number' ? firstSeed | 0 : (Math.random() * 4294967296) | 0;
     firstSeed = null;
     if (moves) moves = [];
-    G = {rng: seed0, seed0, p: [mkPlayer(0, DECKS[0]), mkPlayer(1, DECKS[1])], turn: 0, turnNo: 1, phase: 'deck', attacks: 0, battle: null, over: null, sel: [], log: [], casting: [], fx: [], extraTurn: null, links: [], effectDepth: 0, setDrops: []};
+    G = {rng: seed0, seed0, saturday:saturday??(new Date().getDay()===6), p: [mkPlayer(0, DECKS[0]), mkPlayer(1, DECKS[1])], turn: 0, turnNo: 1, phase: 'deck', attacks: 0, battle: null, over: null, sel: [], log: [], casting: [], fx: [], extraTurn: null, links: [], effectDepth: 0, setDrops: []};
     G.turn = nextRng() < .5 ? 0 : 1;   // 先攻も種から決める（seed なしなら Math.random）
     log('デッキを選んでください');
     onChange();
@@ -5988,6 +6037,5654 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   };
   for (const [id, f] of Object.entries(FLAG_DEFS)) if (!D[id]) D[id] = {id, type: "flag", attr: [], kw: [], cost: {}, ...f};
 
+  // 以前のデッキで使う番号と効果はそのまま残し、再録を同じ定義に結びつける。
+  // 100。名前・数値・定型能力は一覧から読み込み、選択や誘発を伴うものを番号で結び付ける。
+  const hShield = condition => ({
+    counter: true,
+    can: p => foeAttacking(p) && condition(p),
+    play: async () => {
+      if (G.battle) G.battle.nullified = true;
+    },
+    text: ['対抗 ／ 攻撃を無効化'],
+  });
+  const openShield = hShield(p => !p.field.center);
+  const finisher = (n, condition, fixed = false) => ({
+    can: p => G.phase === 'final' && condition(p, foe(p), p.field.item),
+    play: async p => damage(foe(p), n, fixed),
+    text: ['相手にダメージ' + n + (fixed ? '（軽減不可）' : '')],
+  });
+  const bothOpen = (p, q) => !p.field.center && !q.field.center;
+  const hBreak = (targets, counter = false, gain = 0) => ({
+    counter,
+    can: p => targets(p).length > 0,
+    declare: p => pick(p, '破壊するカードを選ぶ', targets(p)),
+    play: async (p, c, t) => {
+      if (t && areaOf(t)) await destroy(t);
+      if (gain) heal(p, gain);
+    },
+    text: ['■' + (counter ? '【対抗】' : '') + '対象を破壊する' + (gain ? ' ／ ライフ＋' + gain : '')],
+  });
+  const opposing = (p, max) => monsters(foe(p)).filter(x => sizeOf(x) <= max);
+  const exchangeHand = {
+    once: true,
+    can: p => p.life <= 5,
+    play: async p => {
+      for (const x of [...p.hand]) await discardHand(p, x);
+      draw(p, 3);
+    },
+    text: ['■ライフ5以下 ／ 手札を全て捨てて3枚引く ／ ターン1回'],
+  };
+  const breakSmall = (condition = () => true) => ({
+    when: {onEnter: (p, c) => condition(p, c) && opposing(p, 2).length > 0},
+    onEnter: {
+      declare: p => pick(p, '破壊するモンスターを選ぶ', opposing(p, 2)),
+      run: async (p, c, t) => {
+        if (t && areaOf(t)) await destroy(t);
+      },
+    },
+    text: ['■登場した時、相手のサイズ2以下を1枚破壊'],
+  });
+  const starHosts = (p, c) => monsters(p).filter(x => x !== c && x.d.attr.includes('ネオドラゴン'));
+  const starFusion = (p, c) =>
+    starHosts(p, c).length
+      ? [
+          {
+            label: '星合体',
+            declare: () => pick(p, '星合体するネオドラゴンを選ぶ', starHosts(p, c)),
+            value: async (p, c, t) => {
+              if (!monsters(p).includes(c) || !starHosts(p, c).includes(t)) return;
+              p.field[areaOf(c)] = null;
+              p.drop.push(...c.soul.splice(0));
+              c.tm = {};
+              c.bm = {};
+              c.rest = false;
+              t.soul.push(c);
+              await hSoulJoined(p, t, c);
+              log(c.d.name + ' が ' + t.d.name + ' と星合体');
+            },
+          },
+        ]
+      : [];
+  const starBonus = bonus => ({
+    soulAura: (p, host) => (host.d.attr.includes('ネオドラゴン') ? bonus : null),
+    text: ['■星合体 ／ ネオドラゴンに' + (bonus.kw?.join('・') || '防御力＋' + bonus.def)],
+  });
+  const guardFighter = after => ({
+    counter: true,
+    can: p => foeAttacking(p) && G.battle.target === 'fighter',
+    play: async p => {
+      if (G.battle) G.battle.nullified = true;
+      after(p);
+    },
+    text: ['■対抗 ／ 自分への攻撃を無効化'],
+  });
+  const burst = (size, n) => ({
+    burstKeys: ['onFoeEnter'],
+    when: {onFoeEnter: (p, c, m) => sizeOf(m) === size && p.used[c.uid] !== G.turnNo},
+    onFoeEnter: async (p, c) => {
+      p.used[c.uid] = G.turnNo;
+      await damage(foe(p), n);
+    },
+    text: ['■爆雷 ／ 相手のサイズ' + size + 'が登場した時、相手にダメージ' + n + ' ／ ターン1回'],
+  });
+  const hAttr = (x, a) => !!x && x.d.attr.includes(a);
+  const hNamed = (x, n) => !!x && x.d.name.includes(n);
+  const hFist = p => hNamed(p.field.item, '拳');
+  const hOpp = p => fieldCards(foe(p));
+  const hEnemies = p => [...monsters(foe(p)), foe(p).field.item].filter(Boolean);
+  const hAll = () => G.p.flatMap(fieldCards);
+  const hRecover = f => ({
+    can: p => p.drop.some(f),
+    declare: p => pick(p, '手札に戻すカードを選ぶ', p.drop.filter(f)),
+    play: async (p, c, t) => {
+      if (t) addFromDrop(p, [t]);
+    },
+  });
+  const hSearch = f => ({once: true, play: async p => searchDeck(p, f, '手札に加えるカードを選ぶ', true)});
+  const hDropGauge = p => {
+    const x = p.gauge.pop();
+    if (x) p.drop.push(x);
+  };
+  const hMod = (c, pow = 0, def = 0, crit = 0, ...kw) => {
+    if (!c || !areaOf(c)) return;
+    for (const [k, v] of Object.entries({pow, def, crit})) if (v) c.tm[k] = (c.tm[k] || 0) + v;
+    if (kw.length) (c.tm.kw ||= []).push(...kw);
+  };
+  const hChoose = (targets, apply) => ({
+    can: p => targets(p).length > 0,
+    declare: p => pick(p, '対象を選ぶ', targets(p)),
+    play: async (p, c, t) => {
+      if (t && areaOf(t)) await apply(t, p, c);
+    },
+  });
+  const hClear = async targets => {
+    for (const t of targets) if (areaOf(t)) await destroy(t);
+  };
+  const hUse = (label, test, run, options = {}) => ({
+    acts: (p, c) => (test(p, c) ? [{label, ...options, value: run}] : []),
+    text: ['■【起動】' + label],
+  });
+  const hDiscard = async (p, n, f = () => true, optional = false) => {
+    let count = 0;
+    while (count < n && !G.over) {
+      const x = await pick(p, '捨てるカードを選ぶ', p.hand.filter(f), optional);
+      if (!x) break;
+      await discardHand(p, x);
+      count++;
+    }
+    return count;
+  };
+  const hDestroyAct = (n, targets, once = false) =>
+    hUse(
+      'ゲージ' + n + 'で1枚破壊',
+      (p, c) => p.gauge.length >= n && targets(p).length && (!once || p.used[c.uid] !== G.turnNo),
+      async (p, c, t) => {
+        if (t && areaOf(t)) await destroy(t);
+      },
+      {
+        declare: p => pick(p, '破壊するカードを選ぶ', targets(p)),
+        pay: async (p, c) => {
+          if (once) p.used[c.uid] = G.turnNo;
+          await pay(p, {gauge: n});
+        },
+      },
+    );
+  const hUniq = {set: true, can: (p, c) => !p.sets.some(x => x.d.name === c.d.name)};
+  const hMainLife = {onMainStart: async p => heal(p, 1), text: ['■メインフェイズ開始時にライフ＋1']};
+  const hBuffPunch = {aura: p => (hFist(p) ? {kw: ['貫通']} : null), text: ['拳の装備中に貫通']};
+  const hSmallStar = x => x.d.type === 'monster' && x.d.size <= 1 && hAttr(x, '星');
+  const hLegend2 = x => x.d.type === 'monster' && x.d.size === 2 && x.d.world === 'レジェンドワールド';
+  const hFromDrop = (p, f) => p.drop.filter(x => f(x) && canPay(p, costOf(p, x), x) && (!x.d.callCan || x.d.callCan(p, x)));
+  const hCallDrop = async (p, t) => {
+    if (t && p.drop.includes(t)) await chooseArea(p, t, false, p.drop, {noRespond: true});
+  };
+  const hMon = a => x => x.d.type === 'monster' && hAttr(x, a);
+  const hCount = (p, a) => fieldCards(p).filter(x => hAttr(x, a)).length;
+  const hWeapon = p => hAttr(p.field.item, '武器');
+  const hHandOrDrop = (p, f) => [...p.hand, ...p.drop].filter(f);
+  const hMove = (from, to, x) => {
+    if (x && from.includes(x)) {
+      remove(from, x);
+      to.push(x);
+      return true;
+    }
+    return false;
+  };
+  const hConfirm = (p, title) =>
+    ask(p, title, [
+      {label: 'はい', value: true},
+      {label: 'いいえ', value: false},
+    ]);
+  const hFreeDrop = async (p, f, n = 1) => {
+    for (let i = 0; i < n && !G.over; i++) {
+      const t = await pick(
+        p,
+        'ドロップからコールする',
+        p.drop.filter(x => f(x) && (!x.d.callCan || x.d.callCan(p, x))),
+        true,
+      );
+      if (!t) return;
+      await chooseArea(p, t, false, p.drop, {free: true, noRespond: true});
+    }
+  };
+  const hDeckCall = async (p, f, free = false) => {
+    const t = await pick(
+      p,
+      '山札からコールする',
+      uniqueCards(p.deck.filter(x => f(x) && (!x.d.callCan || x.d.callCan(p, x)) && (free || canPay(p, costOf(p, x), x)))),
+      true,
+    );
+    shuffle(p.deck);
+    if (t) await chooseArea(p, t, false, p.deck, {free, noRespond: true});
+  };
+  const hBattlePair = (a, f) => ({
+    onHit: f,
+    onDestroyHit: f,
+    when: {onHit: p => monsters(p).some(hMon(a)), onDestroyHit: p => monsters(p).some(hMon(a))},
+  });
+  const hBuddyDrop = p => hFromDrop(p, x => isBuddyMonster(p, x));
+  const hWeapons = p => hHandOrDrop(p, x => hAttr(x, '武器'));
+  const hMission = p => fieldCards(p).filter(x => hNamed(x, 'ミッション'));
+  const hSoulMission = async (p, s) => {
+    if (!s || !areaOf(s) || !p.deck.length) return;
+    s.soul.push(p.deck.shift());
+    if (s.d.adventureMission && s.soul.length >= 2) {
+      const t = await pick(p, '手札に加えるカードを選ぶ', s.soul);
+      hMove(s.soul, p.hand, t);
+      p.gauge.push(...s.soul.splice(0));
+      toDrop(s);
+      heal(p, 1);
+    }
+  };
+  const hLink = (a, f) => ({
+    when: {onAttack: (p, c, atk) => atk.some(x => x !== c && hAttr(x, a))},
+    onAttack: f,
+  });
+  const hOption = (p, title, labels) =>
+    ask(
+      p,
+      title,
+      labels.map((label, value) => ({label, value})),
+    );
+  const hDemonSources = p => p.hand.filter(x => hAttr(x, 'Dエネミー'));
+  const hOnDraw = {
+    onEffectDraw: async (p, c) => {
+      chargeTop(p, 1);
+      heal(p, 1);
+    },
+    text: ['■効果で引いた時にゲージとライフ＋1 ／ ターン1回'],
+  };
+  const hEnter = (label, onEnter, test) => ({onEnter, ...(test ? {when: {onEnter: test}} : {}), text: ['■登場した時、' + label]});
+  const hDestroyOnEnter = (targets, cond = () => true) =>
+    hEnter(
+      '対象を破壊',
+      {
+        declare: p => pick(p, '破壊するカードを選ぶ', targets(p)),
+        run: async (p, c, t) => {
+          if (t && areaOf(t)) await destroy(t);
+        },
+      },
+      (p, c) => cond(p, c) && targets(p).length,
+    );
+  const hAutoDamage = n => async p => damage(foe(p), n);
+  const hCharge = n => async p => chargeTop(p, n);
+  const hDraw = n => async p => draw(p, n);
+  const hHeal = n => async p => heal(p, n);
+  const hDrawIf = (label, can, n = 2) => ({can, once: true, play: hDraw(n), text: [label + ' ／ ' + n + '枚引く ／ ターン1回']});
+  const hHit = (label, onHit, test) => ({onHit, ...(test ? {when: {onHit: test}} : {}), text: ['■ダメージを与えた時、' + label]});
+  const hOnKill = (label, onDestroyHit, test) => ({
+    onDestroyHit,
+    ...(test ? {when: {onDestroyHit: test}} : {}),
+    text: ['■攻撃で破壊した時、' + label],
+  });
+  const hCond = (label, test, bonus) => ({aura: (p, c) => (test(p, c) ? bonus : null), text: [label]});
+  const hWith = (p, c, f) => fieldCards(p).some(x => x !== c && f(x));
+  const hArea = (a, name) => ({
+    onlyArea: a,
+    when: {onOwnTurnEnd: p => fieldCards(p).some(x => x.d.name === name)},
+    onOwnTurnEnd: hDraw(1),
+    text: [AN[a] + '専用', '■自分のターン終了時、' + name + 'がいればドロー1'],
+  });
+  const hUnit = x => x.d.type === 'monster';
+  const hSide = p => monsters(foe(p)).filter(x => areaOf(x) !== 'center');
+  const hIsThunder = x => hNamed(x, '迅雷騎士団');
+  const h4000 = x => hMon('武装騎竜')(x) && x.d.pow === 4000 && x.d.size === 1;
+  const hFairies = p => p.drop.filter(x => hAttr(x, '妖精')).length;
+  const hWalker = {rightWider: true, text: ['右にワイダーサカーがいれば中央・左で攻撃破壊を防ぐ']};
+  const hDiscardOne = (p, f) => hDiscard(p, 1, f);
+  const hReviveAct = (label, test, f, cost, free) =>
+    hUse(
+      label,
+      (p, c) => p.used[c.uid] !== G.turnNo && test(p) && p.drop.some(f),
+      async (p, c, t) => {
+        p.used[c.uid] = G.turnNo;
+        if (t && p.drop.includes(t)) await chooseArea(p, t, false, p.drop, {free, noRespond: true});
+      },
+      {declare: p => pick(p, 'コールする対象を選ぶ', p.drop.filter(f)), pay: p => pay(p, cost)},
+    );
+  const hCallFoe = (p, f) => G.callResp?.by === foe(p) && f(G.callResp.card);
+  const hSpellFoe = p => G.resp?.by === foe(p) && G.resp.spell;
+  const hNegateCall = (label, f) => ({
+    counter: true,
+    can: p => hCallFoe(p, f),
+    play: async () => {
+      if (G.callResp) G.callResp.negated = true;
+    },
+    text: ['対抗 ／ ' + label + 'のコールを無効化'],
+  });
+  const hInterrupt = (label, condition, apply, fee) => ({
+    fieldCounter: {label, can: condition, run: apply, pay: fee},
+    text: ['■【対抗】【起動】' + label],
+  });
+  const hGuardBreak = (can, f) => ({
+    counter: true,
+    can: p => foeAttacking(p) && can(p) && G.battle.atk.some(f),
+    declare: p => pick(p, '破壊する攻撃カードを選ぶ', (G.battle?.atk || []).filter(f)),
+    play: async (p, c, t) => {
+      if (G.battle) G.battle.nullified = true;
+      if (t && areaOf(t)) await destroy(t);
+    },
+    text: ['対抗 ／ 攻撃を無効化して攻撃カードを1枚破壊'],
+  });
+  const hTargeted = (p, c) =>
+    foeAttacking(p) && (G.battle.target === c || (G.battle.target === 'fighter' && p.field.item === c && c.transformed));
+  const hNoAttack = async () => {
+    if (G.battle) G.battle.nullified = true;
+  };
+  const hClone = (label, n = 1) => ({
+    text: [label],
+    handCounter: {
+      label,
+      can: p => foeAttacking(p) && p.gauge.length >= n,
+      pay: p => pay(p, {gauge: n}),
+      run: async (p, c) => {
+        if (!p.hand.includes(c) || !G.battle) return;
+        await call(p, c, 'center', false, p.hand, {free: true, noRespond: true});
+        if (G.battle && p.field.center === c) G.battle.target = c;
+      },
+    },
+  });
+  const hSoulDrop = (label, f, n = 1) =>
+    hEnter(
+      label,
+      async (p, c) => {
+        for (let i = 0; i < n && areaOf(c); i++) {
+          const x = await pick(p, 'ソウルに入れるカードを選ぶ', p.drop.filter(f), true);
+          if (!x) break;
+          hMove(p.drop, c.soul, x);
+        }
+      },
+      p => p.drop.some(f),
+    );
+  const hDiscardDraw = (a, healN = 0) =>
+    hEnter(
+      a + 'を捨ててドロー1',
+      async p => {
+        if (await hDiscard(p, 1, x => hAttr(x, a), true)) {
+          draw(p, 1);
+          if (healN) heal(p, healN);
+        }
+      },
+      p => p.hand.some(x => hAttr(x, a)),
+    );
+  const hFate = x => x.d.type === 'monster' && x.d.size === 1;
+  const hWormDrop = p => hFromDrop(p, x => hUnit(x) && x.d.size <= 2);
+  const hRiding = p => !!(p.field.item?.transformed && (p.field.item.d.ride || p.field.item.d.rideOnly));
+  const hForm = p => !!(p.field.item?.transformed && p.field.item.d.transform);
+  const hDark = x => hAttr(x, 'ダークヒーロー');
+  const hMachine = x => hAttr(x, 'ブレイブマシン');
+  const hGai = x => hNamed(x, 'ガイグレンダー');
+  const hFindGai = async p => searchDeck(p, hGai, 'ガイグレンダーを探す', true);
+  const hDarkActive = (p, c) => hWith(p, c, hDark);
+  const hAfterDeath = {afterCombat: async (p, c) => destroy(c), text: ['■バトル終了時に自身を破壊']};
+  const hRideSoul = bonus => {
+    const act = {
+      label: '搭乗カードのソウルに入る',
+      can: p => hRiding(p),
+      run: async (p, c) => {
+        if (!hRiding(p)) return;
+        const w = p.field.item;
+        if (p.hand.includes(c)) hMove(p.hand, w.soul, c);
+        else if (areaOf(c)) toZone(c, w.soul);
+      },
+    };
+    return {
+      handAct: act,
+      acts: p => (hRiding(p) ? [{label: act.label, value: act.run}] : []),
+      soulAura: (p, w) => (w.transformed && w.d.ride ? bonus : null),
+      text: ['■【起動】' + act.label, bonus?.kw ? '貫通を付与' : '攻撃力・防御力＋1000'],
+    };
+  };
+  const hFormChange = own => ({
+    transform: true,
+    transformCost: {gauge: 1, returnForm: hGai},
+    handCounter: {
+      label: 'ガイグレンダーを戻して変身',
+      can: (p, c) => G.phase === 'attack' && (G.turn === p.i) === own && (!own || p.gaiTurn !== G.turnNo) && canPay(p, c.d.transformCost, c),
+      pay: async (p, c) => {
+        await pay(p, c.d.transformCost);
+        if (own) p.gaiTurn = G.turnNo;
+      },
+      run: async (p, c) => {
+        if (p.hand.includes(c)) {
+          remove(p.hand, c);
+          await placeTransformed(p, c, c.d.transformCost, '変身');
+        }
+      },
+    },
+    text: [
+      '■【対抗】【起動】' +
+        (own ? '自分の攻撃フェイズにターン1回' : '相手の攻撃フェイズ中') +
+        '、ゲージ1と変身中のガイグレンダーを戻して変身',
+    ],
+  });
+  const hFightBoost = (a, boost) => ({
+    counter: true,
+    ...hChoose(
+      () => battling().filter(x => hAttr(x, a)),
+      t => {
+        const [pow, def, ...kw] = boost(t);
+        t.bm.pow = (t.bm.pow || 0) + pow;
+        t.bm.def = (t.bm.def || 0) + def;
+        (t.bm.kw ||= []).push(...kw);
+      },
+    ),
+  });
+  const hWhenMachine = (p, c, t) => hMachine(t) && p.used[c.uid] !== G.turnNo;
+  const hMachineCharge = async (p, c) => {
+    p.used[c.uid] = G.turnNo;
+    chargeTop(p, 1);
+  };
+  const hBattleSoul = hSoulDrop('ブレイブマシンを1枚までソウルへ', hMachine);
+  const hFellowKill = (label, fn, test) => ({
+    onHeroKill: fn,
+    when: {onHeroKill: test || (() => true)},
+    text: ['■ヒーローの攻撃で破壊した時、' + label],
+  });
+  const hSneak = c => c.d.sneak || c.tm.sneak === G.turnNo || c.d.canSneak?.(G.p[c.owner], c);
+  const hDropGet = async (p, f, optional = true) => {
+    const x = await pick(p, '手札に加える', p.drop.filter(f), optional);
+    if (x) addFromDrop(p, [x]);
+    return x;
+  };
+  const hHundred = x => hAttr(x, '百鬼');
+  const hEither = a => x => hHundred(x) || hAttr(x, a);
+  const hEnemy = hEither('Dエネミー');
+  const hBig = x => hUnit(x) && x.d.size === 3;
+  const hSmall = x => hUnit(x) && x.d.size <= 2;
+  const hAnyDragon = x => x.d.attr.some(a => /ドラゴン|竜/.test(a));
+  const hBurst = (key, condition, label, n = 1) => ({
+    burstKeys: [key],
+    when: {[key]: (p, c, t) => p.used[c.uid] !== G.turnNo && condition(t, p, c)},
+    [key]: async (p, c) => {
+      p.used[c.uid] = G.turnNo;
+      await damage(foe(p), n);
+    },
+    text: ['■爆雷 ／ ' + label + 'で相手にダメージ' + n + '（ターン1回）'],
+  });
+  const hBurstDragon = hBurst('onFoeEnter', hAnyDragon, 'ドラゴン・竜属性の登場か魔法');
+  const hBurstDragSpell = hBurst('onFoeSpell', hAnyDragon, 'ドラゴン・竜属性の魔法');
+  const hBurstSoul = (gauge, max, optional) => ({
+    copyBurst: true,
+    cost: {gauge, soul: {from: 'drop', max, optional, filter: x => hSmall(x) && hHundred(x)}},
+    text: ['サイズ2以下の百鬼をドロップからソウルへ。ソウルの爆雷を引き継ぐ'],
+  });
+  const hGaugeAdded = p => {
+    if (hReactive(foe(p), 'onFoeGauge').length) (G.drawTriggers ||= []).push({owner: foe(p).i, gaugeEvent: true});
+  };
+  const hReactive = (p, key) =>
+    fieldCards(p).filter(c => !abilityOff(c) && (c.d[key] || (c.d.copyBurst && c.soul.some(x => x.d.burstKeys?.includes(key)))));
+  const hReact = async (p, key, re, ...args) => {
+    for (const c of hReactive(p, key)) {
+      if (G.over || !areaOf(c)) continue;
+      if (c.d[key]) await autoFire(p, c, key, abilityText(c, re), ...args);
+      if (c.d.copyBurst)
+        for (const x of [...c.soul]) {
+          if (G.over || !areaOf(c) || !x.d.burstKeys?.includes(key) || !c.soul.includes(x)) continue;
+          if (whenOK(x.d, key, p, x, ...args)) await trigger(p, c, {run: () => x.d[key](p, x, ...args)}, abilityText(x, /爆雷/));
+        }
+    }
+  };
+  const hSpendField = async (p, f) => {
+    const t = await pick(p, 'ドロップに置く', fieldCards(p).filter(f));
+    if (!t) return false;
+    toDrop(t);
+    return true;
+  };
+  const hBurstDrop = p => hFromDrop(p, x => hSmall(x) && x.d.burstKeys);
+  const hSidesCall = async p => {
+    if (!p.gauge.length || !(await hConfirm(p, 'ゲージ1で左右にコール？'))) return;
+    await pay(p, {gauge: 1});
+    const sides = ['left', 'right'];
+    while (sides.length && !G.over) {
+      const x = await pick(
+        p,
+        '左右にコール',
+        hFromDrop(p, t => hUnit(t) && t.d.size <= 1 && !t.d.stackOn),
+        true,
+      );
+      if (!x) return;
+      const a =
+        sides.length === 1
+          ? sides[0]
+          : await ask(
+              p,
+              'エリアを選ぶ',
+              sides.map(value => ({value, label: AN[value]})),
+            );
+      remove(sides, a);
+      await call(p, x, a, false, p.drop, {noRespond: true});
+    }
+  };
+  const hIntercept = a => ({
+    counter: true,
+    can: p => foeAttacking(p) && G.battle.target === 'fighter' && monsters(p).some(hMon(a)),
+    declare: p => pick(p, 'センターへ移す' + a, monsters(p).filter(hMon(a))),
+    play: async (p, c, t) => {
+      if (!t || !areaOf(t) || !G.battle) return;
+      if (p.field.center && p.field.center !== t) toDrop(p.field.center);
+      p.field[areaOf(t)] = null;
+      p.field.center = t;
+      G.battle.target = t;
+    },
+    text: ['対抗 ／ ' + a + 'をセンターに移しファイターへの攻撃を引き受ける'],
+  });
+  const hWinSoul = async (p, s) => {
+    if (p.deck.length) s.soul.push(p.deck.shift());
+    if (s.soul.filter(x => hUnit(x) && hEither('ダークヒーロー')(x)).length >= 5) {
+      foe(p).lost = true;
+      check();
+    }
+  };
+  const hEnemyReady = p => monsters(p).some(hEnemy);
+  const hEnemySources = p => hFromDrop(p, t => hBig(t) && hEither('魔王')(t));
+  const hFoeBack = p => [foe(p).field.item, ...foe(p).sets].filter(Boolean);
+  const hRetaliate = async p => {
+    if (!p.gauge.length || !hFoeBack(p).length || !(await hConfirm(p, 'ゲージ1でアイテムか魔法を破壊？'))) return;
+    await pay(p, {gauge: 1});
+    const t = await pick(p, '破壊する対象', hFoeBack(p));
+    if (t) await destroy(t);
+  };
+  const hItems = p => [p.field.item, p.field.item2].filter(Boolean);
+  const hHasItem = (p, a) => hItems(p).some(t => hAttr(t, a));
+  const hFive = x => hNamed(x, '五角');
+  const hFiveMon = x => hUnit(x) && hFive(x);
+  const hRage = x => hAttr(x, '怒羅魂頭');
+  const hBigRage = x => hBig(x) && hRage(x);
+  const hRager = p => monsters(p).some(hBigRage);
+  const hSpell = x => x.d.type === 'spell';
+  const hAncient = x => hUnit(x) && x.d.world === 'エンシェントワールド';
+  const hVariety = (xs, f) => new Set(xs.filter(f).map(x => x.d.name)).size;
+  const hRest = async (p, c) => {
+    c.rest = true;
+    if (G.phase === 'main' && hAttr(c, '竜騎士')) await hReact(p, 'onKnightRest', /レストした時/, c);
+  };
+  const hFee = n => p => pay(p, {gauge: n});
+  const hDropSoul = (gauge, max, filter, optional = false) => ({gauge, soul: {from: 'drop', max, filter, optional}});
+  const hOnceEvent = (key, label, fn, test = () => true) => ({
+    when: {[key]: (p, c, ...args) => p.used[c.uid] !== G.turnNo && test(p, c, ...args)},
+    [key]: async (p, c, ...args) => {
+      p.used[c.uid] = G.turnNo;
+      await fn(p, c, ...args);
+    },
+    text: ['■' + label + '（ターン1回）'],
+  });
+  const hTaken = (label, fn, test, once = false) =>
+    once
+      ? hOnceEvent('onTaken', 'ダメージを受けた時、' + label, fn, test)
+      : {onTaken: fn, when: {onTaken: test || (() => true)}, text: ['■ダメージを受けた時、' + label]};
+  const hWasHit = p => timing?.kind === 'damage' && timing.phase === 'after' && timing.p === p;
+  const hEmpty = async p => {
+    for (const x of [...p.hand]) await discardHand(p, x);
+  };
+  const hPickN = async (p, title, choices, n) => {
+    const pool = [...choices],
+      selected = [];
+    while (pool.length && selected.length < n && !G.over) {
+      const t = await pick(p, title, pool, true);
+      if (!t) break;
+      remove(pool, t);
+      selected.push(t);
+    }
+    return selected;
+  };
+  const hKillOne = async (p, targets) => {
+    const x = await pick(p, '破壊する対象', targets);
+    if (x && areaOf(x)) return destroy(x);
+  };
+  const hPayKill = async (p, targets) => {
+    if (p.gauge.length && targets.length && (await hConfirm(p, 'ゲージ1を払って破壊？'))) {
+      await pay(p, {gauge: 1});
+      await hKillOne(p, targets);
+    }
+  };
+  const hPayEquip = async p => hPayKill(p, hItems(foe(p)));
+  const hHandAction = (label, can, run, fee) => ({handCounter: {label, can, run, pay: fee}, text: ['■【対抗】【起動】' + label]});
+  const hThrow = async (p, c) => discardHand(p, c);
+  const hBigHand = (label, fn) => hHandAction(label, p => size3(p), fn, hThrow);
+  const hTopSoul = async (p, c) => {
+    if (p.deck.length && areaOf(c)) c.soul.push(p.deck.shift());
+  };
+  const hMultiKill = async (p, c, ts) => {
+    let n = 0;
+    for (const t of ts || []) if (areaOf(t) && (await destroy(t))) n++;
+    if (n && !G.over) await damage(foe(p), n);
+  };
+  const hRedirectSet = async (p, c, t) => {
+    if (t && areaOf(t)) t.tm.redirect = true;
+  };
+  const hFoeTarget = p => foeAttacking(p) && G.battle.target !== 'fighter';
+  const hMaster = x => hAttr(x, '魔王');
+  const hSpear = x => hNamed(x, '猛虎の槍 アイゼンティーガー');
+  const hReviveFive = async (p, c, t) => {
+    if (t && p.drop.includes(t)) {
+      const a = await ask(p, 'コール先', [
+        {label: '左', value: 'left'},
+        {label: '右', value: 'right'},
+      ]);
+      await call(p, t, a, false, p.drop, {noRespond: true});
+    }
+  };
+  const hFivePool = p => hFromDrop(p, t => hSmall(t) && hFive(t));
+  const hKillSmall = async p => hKillOne(p, opposing(p, 1));
+  const hB3Double = async (p, c) => hMod(c, 0, 0, 0, '2回攻撃');
+  const hRestoreSize = async (p, f) => {
+    for (const n of [0, 1, 2, 3, 4]) await hDropGet(p, t => hUnit(t) && t.d.size === n && f(t));
+  };
+  const hLayerBurst = (key, f) => ({
+    when: (p, c, t) => p.used[c.uid + key] !== G.turnNo && f(t),
+    run: async (p, c) => {
+      p.used[c.uid + key] = G.turnNo;
+      await damage(foe(p), 1);
+    },
+  });
+  const hMineA = hLayerBurst('equip', () => true),
+    hMineB = hLayerBurst('set', t => t?.d?.set);
+  const hNeo = x => hAttr(x, 'ネオドラゴン');
+  const hPart = x => hAttr(x, '竜装機');
+  const hParts = p =>
+    fieldCards(p)
+      .flatMap(t => [t, ...t.soul])
+      .filter(hPart);
+  const hEject = async (p, t, n = 1) => {
+    let k = 0;
+    while (t?.soul.length && k < n && !G.over) {
+      const zone = G.p[t.owner];
+      const x = t.d.soulFaceDown && zone !== p ? t.soul.at(-1) : await pick(p, 'ソウルから落とすカード', t.soul);
+      if (!hMove(t.soul, zone.drop, x)) break;
+      k++;
+    }
+    return k;
+  };
+  const hCostSoul = async (p, c) => {
+    if (!c.soul.length) return false;
+    return hEject(p, c);
+  };
+  const hEnemySoul = async p =>
+    hEject(
+      p,
+      await pick(
+        p,
+        'ソウルを落とす対象',
+        hOpp(p).filter(t => t.soul.length),
+      ),
+    );
+  const hSoulJoined = async (p, t, x) => {
+    if (hNeo(t) && x.d.onJoinNeo) await autoFire(p, x, 'onJoinNeo', abilityText(x, /ソウルに入った時/), t);
+  };
+  const hMill = async (p, n) => {
+    const cards = p.deck.splice(0, n);
+    p.drop.push(...cards);
+    for (const t of cards) if (t.d.onMilled) await autoFire(p, t, 'onMilled', abilityText(t, /置かれた時/));
+    return cards;
+  };
+  const hMillHeal = async p => {
+    await hMill(p, 2);
+    heal(p, 1);
+  };
+  const hDeckDrop = async (p, f) => {
+    const x = await pick(p, '山札からドロップに置く', p.deck.filter(f), true);
+    if (x) hMove(p.deck, p.drop, x);
+    shuffle(p.deck);
+    if (x?.d.onMilled) await autoFire(p, x, 'onMilled', abilityText(x, /置かれた時/));
+    return x;
+  };
+  const hCopyRage = async (p, c) => {
+    p.used[c.uid] = G.turnNo;
+    const t = await pick(p, '捨てて能力を得る', p.hand.filter(hMon('怒羅魂頭')), true);
+    if (!t) return;
+    await discardHand(p, t);
+    if (!areaOf(c)) return;
+    const d = {...c.d, kw: [...new Set([...c.d.kw, ...t.d.kw])], text: [...c.d.text, ...t.d.text]};
+    for (const k of [
+      'redirectAttack',
+      'aura',
+      'auraAll',
+      'effectImmuneBoth',
+      'suppressDragonLink',
+      'acts',
+      'when',
+      'onEnter',
+      'onMilled',
+      'onSoulAttack',
+      'sizeDown',
+    ])
+      if (t.d[k]) d[k] = t.d[k];
+    if (t.d.fieldCounter && t.id !== c.id) d.fieldCounter = t.d.fieldCounter;
+    c.copyTurn = G.turnNo;
+    c.d = d;
+  };
+  const hRestored = c => {
+    if (c.copyTurn) {
+      c.d = D[c.id];
+      delete c.copyTurn;
+    }
+  };
+  const hOpenParts = async p => {
+    const free = AREAS.filter(a => !p.field[a]);
+    for (const n of [1, 0]) {
+      if (!free.length || G.over) return;
+      const t = await pick(
+        p,
+        'サイズ' + n + 'の竜装機をコール',
+        hFromDrop(p, x => hPart(x) && hUnit(x) && x.d.size === n),
+        true,
+      );
+      if (!t) continue;
+      const slots = free.filter(a => !(t.d.noCenter && a === 'center'));
+      if (!slots.length) continue;
+      const a = await ask(
+        p,
+        '空きエリアを選ぶ',
+        slots.map(value => ({value, label: AN[value]})),
+      );
+      remove(free, a);
+      await call(p, t, a, false, p.drop, {noRespond: true});
+    }
+  };
+  const hShieldPart = {
+    label: 'ソウルの竜装機で魔法を無効化',
+    can: (p, c) => hSpellFoe(p) && p.life > 1 && p.gauge.length && monsters(p).some(t => hNeo(t) && t.soul.includes(c)),
+    pay: async (p, c) => {
+      const t = monsters(p).find(t => hNeo(t) && t.soul.includes(c));
+      if (!t) return false;
+      hMove(t.soul, p.drop, c);
+      await pay(p, {gauge: 1, life: 1});
+    },
+    run: async () => {
+      if (G.resp) G.resp.nullified = true;
+    },
+  };
+  const hDropAsSoul = (label, targets) =>
+    hUse(
+      label,
+      (p, c) => targets(p, c).length,
+      async (p, c, t) => {
+        if (t && areaOf(t) && areaOf(c)) toZone(c, t.soul);
+      },
+      {declare: (p, c) => pick(p, 'ソウルに入れる先', targets(p, c))},
+    );
+  const hNamedUnit = n => x => hUnit(x) && hNamed(x, n);
+  const hAsmo = hNamedUnit('アスモダイ');
+  const hDrum = hNamedUnit('ドラム');
+  const hJack = hNamedUnit('ジャックナイフ');
+  const hSkull = x => hAttr(x, '髑髏武者');
+  const hKnight = x => hAttr(x, '騎士');
+  const hArmor = x => hAttr(x, 'アーマナイト');
+  const hNeoTwo = t => hNeo(t) && hUnit(t) && t.d.size === 2;
+  const hStarSides = p => hAttr(p.field.left, '星') && hAttr(p.field.right, '星');
+  const hRecoverKnight = x => hKnight(x) && (hUnit(x) || x.d.type === 'item');
+  const hBounce = async t => {
+    if (t && areaOf(t)) await leave(t, () => toZone(t, G.p[t.owner].hand));
+  };
+  const hBackSoul = async (p, c) => {
+    if (c.soul.length < 2 || !(await hConfirm(p, 'ソウル2枚を山札の下に置いて防ぐ？'))) return false;
+    for (let i = 0; i < 2; i++) hMove(c.soul, p.deck, await pick(p, 'デッキの下に戻す', c.soul));
+    return true;
+  };
+  const hBothSmall = p => [...opposing(p, 2), ...hItems(foe(p))];
+  const hHandDrop = (label, can, pay, run) => ({handAct: {label, can, pay, run}, text: ['■【起動】' + label]});
+  const hDiscardFee = n => async (p, c) => {
+    await discardHand(p, c);
+    await pay(p, {gauge: n});
+  };
+  const hLifeCharge = async p => {
+    chargeTop(p, 1);
+    draw(p, 1);
+  };
+  const hAttackEvent = (label, fn, test) => ({onAttack: fn, when: {onAttack: test || (() => true)}, text: ['■攻撃した時、' + label]});
+  const hTeamKill = (label, fn, test) => ({onTeamHit: fn, when: {onTeamHit: test}, text: ['■味方がダメージを与えた時、' + label]});
+  const hNameEnter = (k, label, fn) =>
+    hEnter(
+      label + '（同名ターン1回）',
+      async (p, c) => {
+        p.nameUsed[k] = G.turnNo;
+        await fn(p, c);
+      },
+      p => p.nameUsed[k] !== G.turnNo,
+    );
+  const hReviveItem = async (p, x) => {
+    if (!x || !p.drop.includes(x)) return;
+    hMove(p.drop, p.hand, x);
+    await equip(p, x);
+    if (p.hand.includes(x)) hMove(p.hand, p.drop, x);
+  };
+  const hLady = p => monsters(p).filter(t => hBig(t) && hAttr(t, 'ドラゴンロード'));
+  const hDeath = x => hAttr(x, '死');
+  const hBlackKnight = x => hAttr(x, '黒騎士');
+  const hBlackDragon = x => hAttr(x, '黒竜');
+  const hDuel = x => hAttr(x, 'デュエルドラゴン');
+  const hSlay = x => hAttr(x, '斬魔');
+  const hOtherBlack = (p, c) => hWith(p, c, hBlackKnight);
+  const hTotalSoul = p => fieldCards(p).reduce((n, t) => n + t.soul.length, 0);
+  const hReveal = (n, f, label) => ({
+    once: true,
+    play: async p => {
+      const ts = p.deck.splice(0, n);
+      log('公開：' + ts.map(t => t.d.name).join('、'));
+      const t = await pick(p, '手札に加える', ts.filter(f), true);
+      if (t) {
+        t.known = true;
+        hMove(ts, p.hand, t);
+      }
+      p.drop.push(...ts);
+    },
+    text: ['上から' + n + '枚を公開し' + label + '1枚までを手札へ。残りを落とす（ターン1回）'],
+  });
+  const hRestoreWeapon = {
+    label: 'ゲージ1で武器をスタンド',
+    can: (p, c) => hWeapon(p) && p.field.item.soul.includes(c) && p.gauge.length && p.used[c.uid] !== G.turnNo,
+    pay: hFee(1),
+    run: async (p, c) => {
+      p.used[c.uid] = G.turnNo;
+      if (hWeapon(p) && p.field.item.soul.includes(c)) p.field.item.rest = false;
+    },
+  };
+  const hSoulSide = a => ({...hSoulDrop('竜装機1枚までをソウルへ', hPart), when: {onEnter: (p, c) => areaOf(c) === a && p.drop.some(hPart)}});
+  const hNeoAtt = (label, fn) => ({
+    when: {onSoulAttack: (p, c, t) => hNeo(t)},
+    onSoulAttack: fn,
+    text: ['■ソウルの持ち主のネオドラゴンが攻撃した時、' + label],
+  });
+  const hShiftAll = async p => {
+    const q = foe(p),
+      free = [...AREAS],
+      dest = [];
+    for (const t of monsters(q).filter(x => AREAS.includes(areaOf(x)))) {
+      const a = await ask(
+        p,
+        t.d.name + 'の移動先',
+        free.map(value => ({label: AN[value], value})),
+      );
+      remove(free, a);
+      dest.push([t, a]);
+    }
+    for (const [t] of dest) q.field[areaOf(t)] = null;
+    for (const [t, a] of dest) q.field[a] = t;
+  };
+  const hDeathRush = async p => {
+    const free = [...AREAS],
+      sizes = new Set();
+    while (sizes.size < 2 && !G.over) {
+      const t = await pick(
+        p,
+        '死をコール',
+        hFromDrop(p, x => hUnit(x) && hDeath(x) && !sizes.has(x.d.size)),
+        true,
+      );
+      if (!t) break;
+      const slots = free.filter(a => !(t.d.noCenter && a === 'center') && (!t.d.onlyArea || a === t.d.onlyArea));
+      if (!slots.length) break;
+      const a = await ask(
+        p,
+        'コール先',
+        slots.map(value => ({label: AN[value], value})),
+      );
+      remove(free, a);
+      sizes.add(t.d.size);
+      await call(p, t, a, false, p.drop, {noRespond: true});
+    }
+    G.extraAttack = p.i;
+  };
+  const hDragonShield = {
+    label: 'ディヴォーションウォール',
+    can: (p, c) => foeAttacking(p) && monsters(p).some(t => hNeo(t) && t.soul.includes(c) && (hJack(t) || p.gauge.length)),
+    pay: async (p, c) => {
+      const t = monsters(p).find(x => hNeo(x) && x.soul.includes(c));
+      if (!t) return false;
+      if (!hJack(t)) await pay(p, {gauge: 1});
+      hMove(t.soul, p.drop, c);
+    },
+    run: hNoAttack,
+  };
+  const hBeforeMain = (label, fn) => ({mainOpening: true, can: p => G.mainOpening === p.i, play: fn, text: ['自分のメイン開始時、' + label]});
+  const hRaiseFist = p => fieldCards(p).filter(t => hNamedUnit('紅蓮')(t) || (hItems(p).includes(t) && hNamed(t, '拳')));
+  const hSpirit = p => p.drop.filter(t => hSlay(t) || hAttr(t, '闘気')).length;
+  const hRevealSlay = hReveal(3, hSlay, '斬魔');
+  const hAttackShield = (label, can, fn) => ({
+    counter: true,
+    can: p => foeAttacking(p) && can(p),
+    play: async p => {
+      await hNoAttack();
+      if (fn) await fn(p);
+    },
+    text: ['対抗 ／ ' + label + 'で攻撃を無効化'],
+  });
+  const hOnceAct = (label, can, fn, fee) =>
+    hUse(label + '（ターン1回）', (p, c) => p.used[c.uid] !== G.turnNo && can(p, c), fn, {
+      pay: async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        if (fee) return fee(p, c);
+      },
+    });
+  const hTeamProtection = p => monsters(p).some(t => t.d.teamShield && !abilityOff(t));
+  const hProtectedDead = (p, t) => hDeath(t) && hUnit(t) && p.sets.some(s => s.d.protectDead);
+  const hDistinctAreas = async (p, ts) => {
+    const slots = [...AREAS];
+    while (ts.length && slots.length && !G.over) {
+      const x = await pick(p, 'コールするモンスター', ts, true);
+      if (!x) break;
+      remove(ts, x);
+      const areas = slots.filter(a => !(x.d.noCenter && a === 'center') && (!x.d.onlyArea || x.d.onlyArea === a));
+      if (!areas.length || !p.drop.includes(x)) continue;
+      const a = await ask(
+        p,
+        'コールする場所',
+        areas.map(value => ({value, label: AN[value]})),
+      );
+      remove(slots, a);
+      await call(p, x, a, false, p.drop, {noRespond: true, free: true});
+    }
+  };
+  const hPPMove = hBurst('onFoeEnter', x => has(x, '移動'), '移動持ちの登場か移動');
+  const hForce = {
+    label: 'フォース・リベレート',
+    can: (p, c) => p.gauge.length && p.forceTurn !== G.turnNo && monsters(p).some(t => hNeo(t) && t.soul.includes(c)),
+    pay: async p => {
+      p.forceTurn = G.turnNo;
+      await pay(p, {gauge: 1});
+    },
+    run: async (p, c) => {
+      const t = monsters(p).find(x => hNeo(x) && x.soul.includes(c));
+      if (t) t.tm.stay = {};
+    },
+  };
+  const hUnitSoul = (f, bonus, label) => ({
+    ...hChoose(
+      p => monsters(p).filter(f),
+      (t, p, c) => {
+        t.soul.push(c);
+        c.movedToSoul = true;
+      },
+    ),
+    soulAura: (p, t) => (hUnit(t) ? bonus : null),
+    text: [label],
+  });
+  const hSmallAncient = t => hAncient(t) && t.d.size <= 1;
+  const hHandGain = p => {
+    if (!G.naturalDraw && G.phase !== 'deck' && hReactive(foe(p), 'onHandGain').length)
+      (G.drawTriggers ||= []).push({owner: foe(p).i, gain: true});
+  };
+  const hIsKnight = x => hAttr(x, '竜騎士');
+  const hWider = hMon('ワイダーサカー');
+  const hWaterSmall = t => hUnit(t) && (hAttr(t, '水') || t.d.size <= 1);
+  const hRecoverZero = t => hUnit(t) && t.d.size === 0;
+  const hAllyBuff = (a, pow, def, crit, ...kw) => ({
+    counter: true,
+    ...hChoose(
+      p => monsters(p).filter(hMon(a)),
+      t => hMod(t, pow, def, crit, ...kw),
+    ),
+    text: ['対抗 ／ ' + a + 'に攻撃力＋' + pow + '・防御力＋' + def + ' ' + kw.join('・')],
+  });
+  const hFistLink = (p, atk) => hItems(p).filter(t => hNamed(t, '拳') && atk.includes(t));
+  const hPRBreak = async p => hKillOne(p, hItems(foe(p)));
+  const hPRBreakOnce = async (p, c) => {
+    p.used[c.uid] = G.turnNo;
+    await hPRBreak(p);
+  };
+  const hPRReady = (p, c) => p.used[c.uid] !== G.turnNo && !!foe(p).field.item;
+  const hHyakkiCall = {gauge: 2, soul: {from: 'field', min: 1, max: 4, optional: true, filter: hMon('百鬼')}};
+  const hAttackMine = (p, c, atk) => p.used[c.uid] !== G.turnNo && atk.some(t => hUnit(t) && !t.transformed);
+  const hNeoPart = async p => {
+    const x = await pick(p, 'ソウルに入れる竜装機', p.drop.filter(hPart));
+    const t = await pick(p, 'ネオドラゴン', monsters(p).filter(hNeo));
+    if (t && hMove(p.drop, t.soul, x)) await hSoulJoined(p, t, x);
+  };
+  const hPlays = {
+    'H-SD01/0001': {
+      cost: {gauge: 2, soul: {from: 'drop', max: 2, filter: x => x.d.name.includes('紅蓮')}},
+      text: ['紅蓮2枚をドロップからソウルへ'],
+    },
+    'H-SD01/0003': {aura: p => (p.field.item?.d.name.includes('拳') ? {kw: ['移動']} : null), text: ['拳の装備中に移動']},
+    'H-SD01/0004': {aura: p => (p.field.item ? {pow: 3000, def: 3000} : null), text: ['装備中に攻防＋3000']},
+    'H-SD01/0008': {
+      when: {onEnter: (p, c) => fieldCards(p).some(x => x !== c && x.d.name.includes('紅蓮'))},
+      onEnter: async p => heal(p, 1),
+      text: ['■登場した時、他の紅蓮があればライフ＋1'],
+    },
+    'H-SD01/0009': hBreak(p => [foe(p).field.center].filter(Boolean)),
+    'H-SD01/0010': {
+      once: true,
+      can: p => p.life <= 4,
+      play: async p => draw(p, Math.max(0, 3 - p.hand.length)),
+      text: ['ライフ4以下 ／ 手札が3枚になるまで引く ／ ターン1回'],
+    },
+    'H-SD01/0011': guardFighter(p => {
+      if (p.life === 1) draw(p, 1);
+    }),
+    'H-SD01/0012': {
+      can: p => p.field.item?.d.attr.includes('武器'),
+      play: async p => {
+        chargeTop(p, 2);
+        heal(p, 1);
+      },
+      text: ['武器の装備中 ／ ゲージ＋2・ライフ＋1'],
+    },
+    'H-SD01/0016': finisher(4, (p, q, w) => q.life <= 4 && !!w && !p.field.center),
+    'H-SD02/0003': {
+      heroCostDown: true,
+      when: {
+        onSpellUse: (p, c, used) =>
+          used.d.type === 'spell' &&
+          G.turn !== p.i &&
+          !!G.battle &&
+          p.used[c.uid] !== G.turnNo &&
+          fieldCards(p).some(x => x.d.attr.includes('ヒーロー')),
+      },
+      onSpellUse: {
+        declare: p =>
+          pick(
+            p,
+            'ヒーローを選ぶ',
+            fieldCards(p).filter(x => x.d.attr.includes('ヒーロー')),
+          ),
+        run: async (p, c, t) => {
+          p.used[c.uid] = G.turnNo;
+          if (t && areaOf(t)) {
+            t.bm.pow = (t.bm.pow || 0) + 1000;
+            t.bm.def = (t.bm.def || 0) + 1000;
+          }
+        },
+      },
+      text: ['ヒーローワールドの魔法のゲージを1軽減', '■相手ターンのバトル中に魔法を使った時、ヒーロー1枚の攻防＋1000 ／ ターン1回'],
+    },
+    'H-SD02/0008': hBreak(p => opposing(p, 2).filter(x => areaOf(x) !== 'center')),
+    'H-SD02/0009': hBreak(p => opposing(p, 1), true),
+    'H-SD02/0010': {
+      counter: true,
+      can: p => battling().some(x => x.owner === p.i && x.d.attr.includes('ヒーロー')),
+      declare: p =>
+        pick(
+          p,
+          'ヒーローを選ぶ',
+          battling().filter(x => x.owner === p.i && x.d.attr.includes('ヒーロー')),
+        ),
+      play: boost(() => true, '', {pow: 3000, def: 3000, kw: ['反撃']}).play,
+      text: ['対抗 ／ 自分のヒーローに攻防＋3000と反撃'],
+    },
+    'H-SD02/0011': {once: true, can: p => p.life <= 6, play: async p => draw(p, 2), text: ['ライフ6以下 ／ 2枚引く ／ ターン1回']},
+    'H-SD02/0012': openShield,
+    'H-SD02/0013': {
+      play: async p => {
+        chargeTop(p, 1);
+        heal(p, 1);
+      },
+      text: ['ゲージ＋1・ライフ＋1'],
+    },
+    'H-SD02/0014': {
+      counter: true,
+      can: p => !p.survived && timing?.kind === 'damage' && timing.phase === 'before' && timing.p === p && timing.n >= p.life,
+      play: async p => {
+        p.survived = true;
+        p.lifeGuard = G.turnNo;
+      },
+      text: ['■対抗 ／ ライフが0になるダメージを受ける前に使用。次に0になる時に1残す ／ 試合中1回'],
+    },
+    'H-SD02/0015': {
+      acts: (p, c) =>
+        p.gauge.length >= 2 && foe(p).field.item
+          ? [
+              {
+                label: '【起動】相手のアイテムを破壊する（ゲージ2）',
+                declare: p => foe(p).field.item,
+                pay: p => pay(p, {gauge: 2}),
+                value: async (p, c, t) => {
+                  if (areaOf(c)) toDrop(c);
+                  if (t && foe(p).field.item === t) await destroy(t);
+                },
+              },
+            ]
+          : [],
+      text: ['■【起動】ゲージ2 ／ 自身をドロップに置き相手のアイテムを破壊'],
+    },
+    'H-SD02/0016': finisher(3, (p, q) => q.life <= 3 && monsters(p).some(x => x.d.attr.includes('ヒーロー')) && !monsters(q).length),
+    'H-BT01/0001': {auraAll: (p, t) => (p.field.item === t && hFist(p) ? {crit: 1} : null), text: ['拳のアイテムに打撃力＋1']},
+    'H-BT01/0002': {onEnter: destroyAllFoe, text: ['■登場した時、相手モンスターを全て破壊']},
+    'H-BT01/0004': {
+      aura: p => (p.drop.filter(x => hAttr(x, '怒羅魂頭')).length >= 3 ? {pow: 6000} : null),
+      text: ['攻撃を引き受ける ／ ドロップに怒羅魂頭3枚以上で攻撃力＋6000'],
+    },
+    'H-BT01/0005': {
+      when: {onHit: p => hEnemies(p).length > 0},
+      onHit: {
+        declare: p => pick(p, '破壊する対象を選ぶ', hEnemies(p)),
+        run: async (p, c, t) => {
+          if (t && areaOf(t)) await destroy(t);
+        },
+      },
+      text: ['■ダメージを与えた時、相手モンスターかアイテムを破壊'],
+    },
+    'H-BT01/0006': hUse(
+      '星を2枚まで捨て、同じ枚数引く',
+      (p, c) => p.used[c.uid] !== G.turnNo && p.hand.some(x => hAttr(x, '星')),
+      async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        draw(p, await hDiscard(p, 2, x => hAttr(x, '星'), true));
+      },
+    ),
+    'H-BT01/0007': {
+      callCan: () => false,
+      undestroyable: true,
+      noHandReturn: true,
+      rideOnly: true,
+      text: ['カードバーン専用 ／ 破壊・手札への移動を防ぐ'],
+    },
+    'H-BT01/0009': hUse(
+      '竜騎士をレストして相手ゲージ−1',
+      p => monsters(p).some(x => hAttr(x, '竜騎士') && !x.rest),
+      async p => hDropGauge(foe(p)),
+      {
+        pay: async p => {
+          const x = await pick(
+            p,
+            'レストする竜騎士を選ぶ',
+            monsters(p).filter(x => hAttr(x, '竜騎士') && !x.rest),
+          );
+          if (!x) return false;
+          x.rest = true;
+        },
+      },
+    ),
+    'H-BT01/0010': hBuffPunch,
+    'H-BT01/0012': {
+      ...hDestroyAct(3, hOpp),
+      onEnter: async p => {
+        hDropGauge(foe(p));
+        chargeTop(p, 1);
+      },
+      text: ['■登場した時、相手ゲージ−1・自分ゲージ＋1', '■【起動】ゲージ3で相手のカードを1枚破壊'],
+    },
+    'H-BT01/0013': {
+      when: {onEnter: p => hFromDrop(p, hLegend2).length > 0},
+      onEnter: {declare: p => pick(p, 'ドロップからコールする', hFromDrop(p, hLegend2), true), run: (p, c, t) => hCallDrop(p, t)},
+      text: ['■登場した時、レジェンドのサイズ2をドロップからコールできる'],
+    },
+    'H-BT01/0014': {
+      counter: true,
+      can: p => p.i !== G.turn && hFromDrop(p, hSmallStar).length > 0,
+      declare: p => pick(p, 'ドロップからコールする', hFromDrop(p, hSmallStar)),
+      play: (p, c, t) => hCallDrop(p, t),
+      text: ['対抗 ／ 相手ターンにサイズ1以下の星をドロップからコール'],
+    },
+    'H-BT01/0016': {
+      callCan: p => fieldCards(p).filter(x => hAttr(x, 'カルテットファイブ')).length >= 3,
+      onCall: async (p, c) => {
+        for (const m of monsters(p).filter(x => hAttr(x, 'カルテットファイブ'))) toZone(m, c.soul);
+      },
+      text: ['カルテットファイブ3枚以上でコール ／ 同属性のモンスターを全てソウルへ'],
+    },
+    'H-BT01/0017': hUse(
+      '火星人ビリビリビーム',
+      (p, c) => c.transformed && p.gauge.length && p.nameUsed.beam !== G.turnNo,
+      async (p, c, name) => {
+        log(p.name + 'の宣言：' + name);
+        const hand = foe(p).hand;
+        await ask(p, '相手の手札を確認', [{label: '確認', value: true}], false, null, {queue: hand.map(x => cardView(x))});
+        if (hand.some(x => x.d.name === name)) await damage(foe(p), 2);
+      },
+      {
+        declare: async p => {
+          const names = [
+            ...new Set(
+              Object.values(D)
+                .filter(x => x.type !== 'flag')
+                .map(x => x.name),
+            ),
+          ].sort((a, b) => a.localeCompare(b, 'ja'));
+          const groups = Array.from({length: Math.ceil(names.length / 40)}, (_, i) => names.slice(i * 40, i * 40 + 40));
+          const group = await ask(
+            p,
+            '宣言するカード名の範囲を選ぶ',
+            groups.map(g => ({label: g[0] + ' 〜 ' + g.at(-1), value: g})),
+          );
+          return ask(
+            p,
+            'カード名を宣言する',
+            group.map(name => ({label: name, value: name})),
+          );
+        },
+        pay: async p => {
+          p.nameUsed.beam = G.turnNo;
+          await pay(p, {gauge: 1});
+        },
+      },
+    ),
+    'H-BT01/0018': {
+      handCounter: {
+        label: 'センターで攻撃を引き受ける',
+        can: p => foeAttacking(p) && p.gauge.length > 0,
+        pay: p => pay(p, {gauge: 1}),
+        run: async (p, c) => {
+          if (!p.hand.includes(c) || !G.battle) return;
+          await call(p, c, 'center', false, p.hand, {free: true, noRespond: true});
+          if (G.battle && p.field.center === c) G.battle.target = c;
+        },
+      },
+      text: ['■【対抗】【起動】ゲージ1でセンターにコールして攻撃対象を変更'],
+    },
+    'H-BT01/0019': {...hSearch(x => hAttr(x, 'ブレイブマシン')), text: ['ブレイブマシンを1枚まで探す ／ ターン1回']},
+    'H-BT01/0020': {aura: p => (monsters(p).some(x => isBuddyMonster(p, x)) ? {kw: ['貫通']} : null), text: ['バディが場にいる間は貫通']},
+    'H-BT01/0021': hBuffPunch,
+    'H-BT01/0023': {
+      counter: true,
+      can: p => foeAttacking(p) && monsters(p).includes(G.battle.target),
+      declare: p =>
+        pick(
+          p,
+          '守るモンスターを選ぶ',
+          battling().filter(x => x.owner === p.i && x.d.type === 'monster'),
+        ),
+      play: boost(() => true, '', {pow: 0, def: 4000, kw: ['反撃']}).play,
+      text: ['対抗 ／ 攻撃されたモンスターに防御力＋4000・反撃'],
+    },
+    'H-BT01/0025': finisher(4, (p, q, w) => q.life <= 4 && bothOpen(p, q) && w?.d.name.includes('拳'), true),
+    'H-BT01/0026': {
+      can: p => p.life <= 6 && !!hOpp(p).length,
+      declare: p => pick(p, '破壊するカードを選ぶ', hOpp(p)),
+      play: async (p, c, t) => {
+        if (t && areaOf(t)) await destroy(t);
+        await damage(foe(p), 2);
+      },
+      text: ['ライフ6以下 ／ 相手の場から1枚破壊して相手にダメージ2'],
+    },
+    'H-BT01/0028': {onDestroyHit: async (p, c) => hMod(c, 0, 0, 0, '2回攻撃'), text: ['■攻撃で破壊した時、2回攻撃を得る']},
+    'H-BT01/0029': {suppressDragonLink: true, text: ['サイズ3の怒羅魂頭のライフリンクを無効化']},
+    'H-BT01/0030': {
+      can: size3,
+      play: async p => {
+        await destroyAllFoe(p);
+        if (!G.over) await damage(foe(p), 2);
+      },
+      text: ['サイズ3がいる時、相手モンスターを全て破壊し相手にダメージ2'],
+    },
+    'H-BT01/0031': {guardStars: true, text: ['左右の星を破壊から守る']},
+    'H-BT01/0033': {
+      ...hUniq,
+      alwaysActive: true,
+      muteOpposite: p => hAttr(p.field.left, '星') && hAttr(p.field.right, '星'),
+      text: ['設置 ／ 両脇に星がいる間、相手の場とソウルの能力を無効化'],
+    },
+    'H-BT01/0034': hDestroyAct(2, p => monsters(foe(p)), true),
+    'H-BT01/0036': {onDestroyHit: async p => chargeTop(p, 1), text: ['■攻撃で破壊した時、ゲージ＋1']},
+    'H-BT01/0038': {quartetWeapon: true, text: ['変身中はセンターのカルテットファイブ越しに攻撃可能']},
+    'H-BT01/0039': {once: true, play: async p => chargeTop(p, 4), text: ['ゲージ＋4 ／ ターン1回']},
+    'H-BT01/0040': finisher(5, (p, q, w) => bothOpen(p, q) && w?.transformed && w.d.name === 'アルティメット・カードバーン'),
+    'H-BT01/0041': finisher(3, (p, q, w) => q.life <= 3 && w?.transformed && w.d.name === '爆逮 ランペイジソニック'),
+    'H-BT01/0044': {
+      aura: p => (new Set(p.drop.filter(x => x.d.type === 'monster').map(x => x.d.name)).size >= 5 ? {pow: 3000, kw: ['貫通']} : null),
+      text: ['ドロップのモンスター5種以上で攻撃力＋3000・貫通'],
+    },
+    'H-BT01/0047': hBreak(hAll, true),
+    'H-BT01/0048': {set: true, auraAll: (p, t) => (isBuddyMonster(p, t) ? {kw: ['貫通']} : null), text: ['設置 ／ バディに貫通を付与']},
+    'H-BT01/0049': {onDestroyHit: async p => heal(p, 2), text: ['■攻撃で破壊した時、ライフ＋2']},
+    'H-BT01/0050': hUse(
+      'レストして相手の防御力2000以下を全て破壊',
+      (p, c) => size3(p) && !c.rest,
+      async p => hClear(monsters(foe(p)).filter(x => val(x, 'def') <= 2000)),
+      {pay: (p, c) => (c.rest = true)},
+    ),
+    'H-BT01/0051': hUse(
+      'レストして相手モンスターの防御力−5000',
+      (p, c) => size3(p) && !c.rest,
+      async p => monsters(foe(p)).forEach(x => hMod(x, 0, -5000)),
+      {pay: (p, c) => (c.rest = true)},
+    ),
+    'H-BT01/0052': {
+      once: true,
+      play: async p => {
+        draw(p, 3);
+        await hDiscard(p, 2);
+      },
+      text: ['3枚引き2枚捨てる ／ ターン1回'],
+    },
+    'H-BT01/0053': {...hUniq, ...hMainLife},
+    'H-BT01/0057': {attackWithCenter: true, text: ['センターに味方がいても攻撃可能']},
+    'H-BT01/0058': {
+      ...hChoose(
+        p => monsters(p).filter(x => sizeOf(x) >= 2 && hAttr(x, '星')),
+        t => hMod(t, 0, 0, 0, '2回攻撃'),
+      ),
+      text: ['サイズ2以上の星に2回攻撃'],
+    },
+    'H-BT01/0060': hUse(
+      'ゲージ1で攻撃力＋2000・貫通',
+      p => p.gauge.length > 0,
+      async (p, c) => hMod(c, 2000, 0, 0, '貫通'),
+      {pay: p => pay(p, {gauge: 1})},
+    ),
+    'H-BT01/0061': {
+      onAttack: async p => {
+        if (p.gauge.length) await pay(p, {gauge: 1});
+      },
+      text: ['■攻撃した時、ゲージ1を払う'],
+    },
+    'H-BT01/0063': {
+      ...hSearch(x => x.d.type === 'monster' && x.d.size <= 2 && hAttr(x, 'カルテットファイブ')),
+      text: ['サイズ2以下のカルテットファイブを1枚まで探す ／ ターン1回'],
+    },
+    'H-BT01/0064': {
+      counter: true,
+      can: p => G.resp?.spell && G.resp.by === foe(p),
+      play: async () => {
+        if (G.resp) G.resp.nullified = true;
+      },
+      text: ['対抗 ／ 相手の魔法を無効化'],
+    },
+    'H-BT01/0065': {
+      counter: true,
+      can: p => G.callResp?.by === foe(p) && G.callResp.card === foe(p).field.center && sizeOf(G.callResp.card) <= 2,
+      declare: () => G.callResp?.card,
+      play: async (p, c, t) => {
+        if (t && areaOf(t)) t.rest = true;
+      },
+      text: ['対抗 ／ 相手センターに登場するサイズ2以下をレスト'],
+    },
+    'H-BT01/0066': {
+      counter: true,
+      once: true,
+      can: p => p.heroKills >= 2 && !!p.field.item,
+      declare: p => p.field.item,
+      play: async (p, c, t) => {
+        heal(p, 2);
+        if (t && p.field.item === t) t.rest = false;
+      },
+      text: ['対抗 ／ ヒーローが攻撃で2枚以上破壊したターンに回復2・アイテムをスタンド'],
+    },
+    'H-BT01/0068': hMainLife,
+    'H-BT01/0069': {
+      counter: true,
+      ...hChoose(
+        () => battling().filter(x => x.d.type === 'monster'),
+        t => {
+          const n = hAttr(t, '戦神機') ? 4000 : 0;
+          hMod(t, n, n, 0, '反撃');
+        },
+      ),
+      text: ['対抗 ／ 反撃と戦神機への攻防＋4000'],
+    },
+    'H-BT01/0074': {aura: p => (p.field.item ? {pow: 2000, def: 2000} : null), text: ['装備中に攻防＋2000']},
+    'H-BT01/0075': hBreak(() => allMonsters().filter(x => val(x, 'pow') <= 6000), true),
+    'H-BT01/0076': {...hRecover(x => x.d.type === 'item'), text: ['ドロップからアイテム1枚を回収']},
+    'H-BT01/0077': {...hRecover(x => hNamed(x, 'ドラゴンシールド')), text: ['ドロップからドラゴンシールド1枚を回収']},
+    'H-BT01/0081': {
+      counter: true,
+      ...boost(x => x.d.type === 'monster' && hAttr(x, '怒羅魂頭'), '怒羅魂頭を選ぶ', {pow: 3000, def: 3000, kw: ['反撃']}),
+      text: ['対抗 ／ 怒羅魂頭に攻防＋3000・反撃'],
+    },
+    'H-BT01/0082': openShield,
+    'H-BT01/0087': {...hChoose(monsters, t => hMod(t, 2000, 0, 0, '貫通')), text: ['味方1枚に攻撃力＋2000・貫通']},
+    'H-BT01/0094': {
+      play: async p => hClear(monsters(foe(p)).filter(x => Math.min(val(x, 'pow'), val(x, 'def')) <= 3000)),
+      text: ['攻撃力か防御力が3000以下の相手モンスターを全て破壊'],
+    },
+    'H-BT01/0095': {
+      ...hChoose(monsters, t => {
+        hMod(t, 5000, 0, 0, '貫通');
+        t.tm.toGauge = true;
+      }),
+      text: ['攻撃力＋5000・貫通 ／ 終了時にゲージへ'],
+    },
+    'H-BT01/0102': {
+      when: {onEnter: p => p.life > 2},
+      onEnter: async p => {
+        if (
+          await ask(p, 'ライフ2を払って探す？', [
+            {label: '払う', value: true},
+            {label: 'やめる', value: false},
+          ])
+        ) {
+          payLife(p, 2);
+          await searchDeck(
+            p,
+            x => ['終焉魔竜 アジ・ダハーカ', 'ドラゴンスローン 竜の玉座'].includes(x.d.name),
+            '手札に加えるカードを選ぶ',
+            true,
+          );
+        }
+      },
+      text: ['■登場した時、ライフ2でアジ・ダハーカか竜の玉座を探す'],
+    },
+    'H-BT01/0103': {
+      set: true,
+      can: p => p.flag === 'ドラゴン・アイン',
+      throne: true,
+      undestroyable: true,
+      noHandReturn: true,
+      text: ['ドラゴン・アイン用 ／ サイズ上限4・アイテムと自身を守る'],
+    },
+    'H-BT01/0104': {
+      callCan: () => false,
+      disableTargetSoul: true,
+      fieldCounter: {
+        label: '単独攻撃を無効化',
+        can: p => foeAttacking(p) && G.battle.atk.length === 1 && G.battle.target === 'fighter',
+        run: async () => {
+          if (G.battle) G.battle.nullified = true;
+        },
+      },
+      text: ['専用装備 ／ 攻撃先のソウルガードを無効化', '■【対抗】【起動】自分への単独攻撃を無効化'],
+    },
+    'H-EB01/0001': {
+      cost: {soul: {from: 'field', max: 99, optional: true, filter: x => hAttr(x, 'アーマナイト')}},
+      aura: (p, c) => ({pow: c.soul.length * 3000}),
+      text: ['センター不可 ／ 場のアーマナイトを任意枚数ソウルへ ／ 1枚ごとに攻撃力＋3000'],
+    },
+    'H-EB01/0002': {centerAttackOnly: true, text: ['左右のモンスターへの攻撃不可']},
+    'H-EB01/0003': {
+      onEnter: async p => {
+        chargeTop(p, 1);
+        heal(p, 1);
+      },
+      afterCombat: async (p, c) => toDrop(c),
+      text: ['■登場した時、ゲージとライフ＋1', '■バトル終了時にドロップへ'],
+    },
+    'H-EB01/0004': {
+      when: {onAttack: (p, c, a) => p.used[c.uid] !== G.turnNo && a.some(x => x !== c && hAttr(x, 'ヒーロー'))},
+      onAttack: {
+        declare: (p, c, a) => pick(p, 'スタンドさせるカードを選ぶ', a),
+        run: async (p, c, t) => {
+          p.used[c.uid] = G.turnNo;
+          if (t && areaOf(t)) {
+            t.rest = false;
+            if (t.transformed && t.d.transform) await damage(foe(p), 1);
+          }
+        },
+      },
+      text: ['■他のヒーローと連携攻撃した時、1枚スタンド ／ 変身なら相手にダメージ1'],
+    },
+    'H-EB01/0005': {
+      cost: {gauge: 2, soul: {from: 'field', names: ['兄弟竜 フンバルティス', '兄弟竜 キバルティス']}},
+      text: ['場から兄弟竜2種をソウルに入れる'],
+    },
+    'H-EB01/0006': {
+      aura: p => (hWeapon(p) && p.field.item.soul.length >= 3 ? {kw: ['貫通'], crit: p.field.item.soul.length >= 5 ? 1 : 0} : null),
+      text: ['武器のソウル3枚以上で貫通、5枚以上で打撃力＋1'],
+    },
+    'H-EB01/0007': {
+      ...hUse(
+        'ゲージ1で武器をソウルへ',
+        (p, c) => p.gauge.length && p.used[c.uid] !== G.turnNo && hWeapons(p).length,
+        async (p, c, t) => {
+          p.used[c.uid] = G.turnNo;
+          if (areaOf(c)) hMove(p.hand, c.soul, t) || hMove(p.drop, c.soul, t);
+        },
+        {pay: p => pay(p, {gauge: 1}), declare: p => pick(p, '武器を選ぶ', hWeapons(p))},
+      ),
+      aura: (p, c) => ({
+        crit: c.soul.filter(x => hAttr(x, '武器')).reduce((n, x) => n + x.d.crit, 0),
+        kw: c.soul.length >= 3 ? ['貫通'] : [],
+      }),
+    },
+    'H-EB01/0008': {
+      onEnter: async p => hFreeDrop(p, x => hMon('Dエネミー')(x) && x.d.size === 0, 2),
+      text: ['■登場した時、サイズ0のDエネミーを2枚までドロップから無料コール'],
+    },
+    'H-EB01/0009': {sneak: true, onHit: async p => heal(p, 1), text: ['潜影', '■ダメージを与えた時、ライフ＋1']},
+    'H-EB01/0010': hUse(
+      'レストしてコンストラクトをドロップから無料コール',
+      (p, c) => !c.rest && p.drop.some(hMon('コンストラクト')),
+      async p => hFreeDrop(p, hMon('コンストラクト')),
+      {pay: (p, c) => (c.rest = true)},
+    ),
+    'H-EB01/0012': {
+      onEnter: {
+        declare: p => pick(p, '破壊するモンスターを選ぶ', monsters(foe(p))),
+        run: async (p, c, t) => {
+          if (t && areaOf(t)) await destroy(t);
+        },
+      },
+      when: {onEnter: p => monsters(foe(p)).length > 0},
+      alsoTransform: true,
+      text: ['■登場した時と変身した時、相手モンスター1枚を破壊'],
+    },
+    'H-EB01/0013': {
+      can: p => p.buddyCalled && hBuddyDrop(p).length,
+      declare: p => pick(p, 'バディを選ぶ', hBuddyDrop(p)),
+      play: async (p, c, t) => {
+        await hCallDrop(p, t);
+        heal(p, 1);
+      },
+      text: ['バディコール済みならドロップからバディをコール・回復1'],
+    },
+    'H-EB01/0014': {
+      when: {onEnter: (p, c) => ['left', 'right'].includes(areaOf(c)) && p.gauge.length >= 2},
+      onEnter: async p => {
+        if (await hConfirm(p, 'ゲージ2でライフを2回復する？')) {
+          await pay(p, {gauge: 2});
+          heal(p, 2);
+        }
+      },
+      text: ['■左右に登場した時、ゲージ2で回復2'],
+    },
+    'H-EB01/0015': hBreak(hAll),
+    'H-EB01/0016': {...hRecover(hMon('デュエルドラゴン')), text: ['ドロップからデュエルドラゴン1枚を回収']},
+    'H-EB01/0017': {
+      can: p => new Set(p.drop.filter(x => hAttr(x, 'デュエルドラゴン')).map(x => x.d.name)).size >= 3,
+      play: p => hDeckCall(p, hMon('デュエルドラゴン')),
+      text: ['ドロップにデュエルドラゴン3種以上で山札からコール'],
+    },
+    'H-EB01/0018': {
+      ...guardFighter(p => heal(p, 1)),
+      can: p => foeAttacking(p) && G.battle.target === 'fighter' && hWeapon(p),
+      text: ['対抗 ／ 武器装備時、自分への攻撃を無効化・回復1'],
+    },
+    'H-EB01/0019': {
+      play: async p => {
+        let win = 0,
+          loss = 0;
+        for (let n = 0; n < 3; n++) {
+          if (await janken(p)) win++;
+          else if (!G.jankenTie) loss++;
+        }
+        if (win) draw(p, win);
+        if (loss === 3) draw(foe(p), 3);
+      },
+      text: ['ジャンケン3回 ／ 勝った数だけ引く。全敗なら相手が3枚引く'],
+    },
+    'H-EB01/0020': {...hUniq, ...hOnDraw},
+    'H-EB01/0021': {
+      ...hChoose(
+        p => opposing(foe(p), 1),
+        async (t, p) => {
+          for (let i = 0; i < 3; i++) {
+            const x = await pick(
+              p,
+              '同名カードを手札に加える',
+              p.deck.filter(x => x.d.name === t.d.name),
+              true,
+            );
+            if (!x) break;
+            hMove(p.deck, p.hand, x);
+            x.known = true;
+          }
+          shuffle(p.deck);
+        },
+      ),
+      text: ['自分のサイズ1以下と同名のカードを山札から3枚まで取得'],
+    },
+    'H-EB01/0022': {
+      cost: {dropTrait: 'lifelink'},
+      play: p => hDeckCall(p, x => hMon('ネイキッドドラゴン')(x) && x.d.size === 3),
+      text: ['ライフリンク持ちを場からドロップ ／ 山札からサイズ3のネイキッドドラゴンをコール'],
+    },
+    'H-EB01/0023': {
+      bothTurns: true,
+      counterAct: true,
+      ...hUse(
+        'Dエネミー2枚を捨てて1枚破壊',
+        p => hDemonSources(p).length >= 2 && allMonsters().length,
+        async (p, c, t) => {
+          if (t && areaOf(t)) await destroy(t);
+        },
+        {
+          pay: async p => (await hDiscard(p, 2, x => hAttr(x, 'Dエネミー'))) === 2,
+          declare: p => pick(p, '破壊するモンスターを選ぶ', allMonsters()),
+        },
+      ),
+    },
+    'H-EB01/0024': {saveDungeon: true, text: ['サイズ3のダンジョンワールドの味方を自身と引き換えに場に残せる']},
+    'H-EB01/0026': hBreak(p => monsters(foe(p)).filter(x => val(x, 'def') <= 3000), true),
+    'H-EB01/0027': {
+      ...hBattlePair('Dエネミー', async p => chargeTop(p, 1)),
+      text: ['■Dエネミーがいて攻撃で破壊した時かダメージを与えた時、ゲージ＋1'],
+    },
+    'H-EB01/0028': {
+      can: p => p.life <= 5 && monsters(p).some(hMon('Dエネミー')) && hAttr(p.field.item, '冒険者'),
+      play: async p => {
+        await destroyAllFoe(p);
+        if (!G.over) await damage(foe(p), 3);
+      },
+      text: ['ライフ5以下・Dエネミーと冒険者装備 ／ 相手モンスター全破壊・ダメージ3'],
+    },
+    'H-EB01/0029': {
+      once: true,
+      can: p => monsters(p).filter(hMon('アースガルド')).length >= 2,
+      declare: p => (p.life <= 4 ? hOption(p, '効果を選ぶ', ['ゲージとドロー', 'アースガルドの魔法を探す']) : 0),
+      play: async (p, c, t) => {
+        if (t) await searchDeck(p, x => x.d.type === 'spell' && hAttr(x, 'アースガルド'), '魔法を選ぶ', true);
+        else {
+          chargeTop(p, 1);
+          draw(p, 1);
+        }
+      },
+      text: ['アースガルド2枚以上 ／ ゲージとドロー、またはライフ4以下で魔法を探す'],
+    },
+    'H-EB01/0030': {
+      counter: true,
+      can: p => hCount(p, '黒竜') >= 2,
+      play: async p => {
+        p.spiritBonus = (p.spiritBonus || 0) + 1;
+      },
+      text: ['黒竜2枚以上 ／ このターンの霊撃＋1'],
+    },
+    'H-EB01/0031': {effectImmune: true, noHandReturn: true, text: ['効果破壊と手札への移動を防ぐ']},
+    'H-EB01/0032': {
+      set: true,
+      can: (p, c) => hUniq.can(p, c) && p.nameUsed[c.d.name] !== G.turnNo,
+      onRide: async (p, c) => {
+        p.nameUsed[c.d.name] = G.turnNo;
+        draw(p, 2);
+        toDrop(c);
+      },
+      text: ['■搭乗した時、2枚引いて自身をドロップ ／ ターン中は再設置不可'],
+    },
+    'H-EB01/0033': {
+      counter: true,
+      cost: {gauge: 2, dropFist: true},
+      play: async p => {
+        p.noAttackDamage = G.turnNo;
+      },
+      text: ['対抗 ／ 拳をドロップし、ターン中の攻撃ダメージを0にする'],
+    },
+    'H-EB01/0037': {
+      ...hUse(
+        '武器のソウルへ入れる',
+        p => p.life <= 5 && hWeapon(p),
+        async (p, c) => {
+          if (hWeapon(p)) toZone(c, p.field.item.soul);
+        },
+      ),
+      soulAura: (p, t) => (hAttr(t, '武器') ? {pow: 5000} : null),
+    },
+    'H-EB01/0040': {can: p => !!p.field.item, play: p => hClear(opposing(p, 2)), text: ['装備中、相手のサイズ2以下を全て破壊']},
+    'H-EB01/0041': {
+      can: p => !!p.field.item,
+      play: async p => {
+        chargeTop(p, 2);
+        heal(p, 1);
+      },
+      text: ['装備中、ゲージ＋2・ライフ＋1'],
+    },
+    'H-EB01/0043': {
+      cost: {mill: 5},
+      can: p => !!p.field.item,
+      declare: p => pick(p, 'ソウルを増やすカードを選ぶ', fieldCards(p)),
+      play: async (p, c, t) => {
+        if (t && areaOf(t)) hMove(p.drop, t.soul, await pick(p, 'ソウルに入れるカードを選ぶ', p.drop));
+      },
+      text: ['装備中、山札5枚をドロップ ／ ドロップ1枚を場のカードのソウルへ'],
+    },
+    'H-EB01/0044': {
+      play: async p => {
+        let n = 0;
+        while (!G.over) {
+          const t = await pick(p, 'ドロップする髑髏武者を選ぶ', monsters(p).filter(hMon('髑髏武者')), true);
+          if (!t) break;
+          toDrop(t);
+          n++;
+        }
+        if (n) draw(p, n);
+      },
+      text: ['髑髏武者を好きな数ドロップして同じ枚数引く'],
+    },
+    'H-EB01/0045': {
+      once: true,
+      play: async p => {
+        chargeTop(p, 4);
+        chargeTop(foe(p), 4);
+      },
+      text: ['両者のゲージ＋4 ／ ターン1回'],
+    },
+    'H-EB01/0046': {onDefend: pierceOff, text: ['■攻撃された時、攻撃したカードの貫通を無効化']},
+    'H-EB01/0050': {
+      callCan: p => hAttr(p.buddy, '冒険者'),
+      aura: p => (fieldCards(p).some(x => hNamed(x, 'アカツキ')) || p.drop.some(x => hNamed(x, 'ミッション')) ? {kw: ['移動']} : null),
+      text: ['バディが冒険者ならコール可能 ／ アカツキまたはドロップのミッションで移動'],
+    },
+    'H-EB01/0051': {
+      ...hLink('冒険者', async p => hSoulMission(p, await pick(p, 'ミッションを選ぶ', hMission(p), true))),
+      text: ['■冒険者と連携攻撃した時、ミッションのソウル＋1'],
+    },
+    'H-EB01/0052': {onDefend: async (p, c) => pierceOff(p, c, hOpp(p)), text: ['■攻撃された時、相手の場の貫通を無効化']},
+    'H-EB01/0053': {
+      counter: true,
+      can: p => !p.field.center,
+      play: async p => {
+        p.damageDown = {turn: G.turnNo, n: 3};
+      },
+      text: ['自分のセンターが空なら次のダメージを3軽減'],
+    },
+    'H-EB01/0054': {
+      set: true,
+      soulFaceDown: true,
+      adventureMission: true,
+      onAdventureLink: hSoulMission,
+      text: ['■冒険者が連携攻撃した時にソウル＋1 ／ 2枚以上で手札とゲージに分けて回復1'],
+    },
+    'H-EB01/0055': {
+      counter: true,
+      once: true,
+      can: p => p.life <= 4 && ((G.phase === 'final' && p.i === G.turn) || p.drop.length > 0),
+      declare: async p =>
+        G.phase === 'final' && p.i === G.turn && (!p.drop.length || !(await hOption(p, '効果を選ぶ', ['2枚引く', 'ドロップから山札の上へ'])))
+          ? null
+          : pick(p, '山札の上に置くカードを選ぶ', p.drop),
+      play: async (p, c, t) => {
+        if (!t) draw(p, 2);
+        else if (p.drop.includes(t)) {
+          remove(p.drop, t);
+          p.deck.unshift(t);
+        }
+      },
+      text: ['ライフ4以下 ／ 2枚引くかドロップ1枚を山札の上へ'],
+    },
+    'H-EB01/0056': {
+      can: p => monsters(p).some(x => sizeOf(x) === 3 && hAttr(x, '深淵')) && !!foe(p).field.item,
+      declare: p => foe(p).field.item,
+      play: async (p, c, t) => {
+        if (t && areaOf(t)) await destroy(t);
+        const m = await pick(p, 'ソウルに入れる（キャンセルでゲージ）', monsters(p), true);
+        if (m) {
+          m.soul.push(c);
+          c.movedToSoul = true;
+        } else {
+          p.gauge.push(c);
+          c.inGauge = true;
+        }
+      },
+      text: ['深淵のサイズ3がいる時、相手アイテムを破壊して自身をソウルかゲージへ'],
+    },
+    'H-EB01/0057': {
+      auraAll: (p, t) => (t.d.transform || t.d.ride || t.d.rideOnly ? {pow: 1000, def: 1000} : null),
+      text: ['変身・搭乗持ちに攻防＋1000'],
+    },
+    'H-EB01/0058': {
+      counter: true,
+      ...hChoose(
+        p => fieldCards(p).filter(x => hAttr(x, 'ヒーロー')),
+        t => {
+          t.tm.stay = {};
+        },
+      ),
+      text: ['対抗 ／ ヒーロー1枚を次の破壊から守る'],
+    },
+    'H-EB01/0059': finisher(3, (p, q, w) => q.life <= 3 && w?.transformed && (w.d.ride || w.d.rideOnly)),
+    'H-EB01/0060': {
+      counter: true,
+      can: p =>
+        p.field.item?.transformed &&
+        p.field.item.d.transform &&
+        timing?.kind === 'damage' &&
+        timing.phase === 'after' &&
+        timing.dealtBy === p &&
+        p.hand.some(x => x.d.transform && canPay(p, x.d.transformCost, x)),
+      play: async p => {
+        const t = await pick(
+          p,
+          '変身するカードを選ぶ',
+          p.hand.filter(x => x.d.transform && canPay(p, x.d.transformCost, x)),
+        );
+        if (t) {
+          if (p.field.item) toDrop(p.field.item);
+          await transformCard(p, t);
+        }
+      },
+      text: ['対抗 ／ 変身中に相手にダメージを与えた後で変身を交代'],
+    },
+    'H-TD01/0002': breakSmall(),
+    'H-TD01/0006': starBonus({kw: ['貫通']}),
+    'H-TD01/0007': starBonus({kw: ['移動']}),
+    'H-TD01/0009': starBonus({def: 2000}),
+    'H-TD01/0010': hBreak(() => G.p.flatMap(q => [q.field.item, ...q.sets.filter(x => x.d.type === 'spell')]).filter(Boolean)),
+    'H-TD01/0011': exchangeHand,
+    'H-TD01/0012': {
+      counter: true,
+      ...boost(x => x.d.attr.includes('ネオドラゴン'), 'ネオドラゴンを選ぶ', {pow: 3000, def: 3000, kw: ['反撃']}),
+      text: ['対抗 ／ ネオドラゴンに攻防＋3000と反撃'],
+    },
+    'H-TD01/0013': {
+      counter: true,
+      can: p => G.turn !== p.i && G.resp?.spell && G.resp.by === foe(p),
+      play: async () => {
+        if (G.resp) G.resp.nullified = true;
+      },
+      text: ['対抗 ／ 相手ターンに相手の魔法を無効化'],
+    },
+    'H-TD01/0014': guardFighter(p => chargeTop(p, 1)),
+    'H-TD01/0015': {onEquip: async p => heal(p, 1), text: ['■装備した時、ライフ＋1']},
+    'H-TD01/0017': finisher(4, (p, q, w) => q.life <= 4 && !p.field.center && w?.d.attr.includes('武器')),
+    'H-TD02/0001': {
+      cost: {gauge: 2, soul: {from: 'drop', max: 1, filter: x => x.d.attr.includes('百鬼')}},
+      aura: (p, c) => (p.field.center === c ? {kw: ['2回攻撃']} : null),
+      text: ['百鬼1枚をドロップからソウルへ ／ センターで2回攻撃'],
+    },
+    'H-TD02/0003': breakSmall((p, c) => p.field.center === c && fieldCards(p).some(x => x !== c && x.d.attr.includes('百鬼'))),
+    'H-TD02/0007': {aura: (p, c) => (p.field.center === c ? {def: 2000, crit: 1} : null), text: ['センターで防御力＋2000・打撃力＋1']},
+    'H-TD02/0009': {
+      play: async p => {
+        await damage(foe(p), 1);
+        heal(p, 1);
+      },
+      text: ['相手にダメージ1 ／ 自分のライフ＋1'],
+    },
+    'H-TD02/0010': hBreak(p => opposing(p, 1), true, 1),
+    'H-TD02/0011': exchangeHand,
+    'H-TD02/0012': {
+      set: true,
+      can: (p, c) => !p.sets.some(x => x.d.name === c.d.name),
+      onOwnDestroyed: async p => chargeTop(p, 1),
+      text: ['■設置 ／ 自分のモンスターが破壊された時、ゲージ＋1'],
+    },
+
+    'H-TD02/0013': hShield(p => fieldCards(p).some(x => x.d.attr.includes('百鬼'))),
+    'H-TD02/0016': finisher(3, (p, q, w) => !!p.field.center && w?.d.attr.includes('武器')),
+    'H-BT02/0001': {cost: {gauge: 2, soul: {from: 'hand', max: 1}}, centerAttackOnly: true, text: ['手札1枚をソウルへ ／ 左右には攻撃不可']},
+    'H-BT02/0002': {
+      bothTurns: true,
+      counterAct: true,
+      actInAttack: true,
+      ...hUse(
+        '単独攻撃を無効化されなくする',
+        (p, c) => p.gauge.length && !c.tm.notNullified,
+        async (p, c) => {
+          c.tm.notNullified = true;
+        },
+        {pay: p => pay(p, {gauge: 1})},
+      ),
+    },
+    'H-BT02/0003': {
+      sneak: true,
+      counterAct: true,
+      bothTurns: true,
+      actInAttack: true,
+      ...hUse(
+        'モンスター以外を捨ててスタンド',
+        (p, c) => c.rest && p.hand.some(x => !hUnit(x)),
+        async (p, c) => {
+          c.rest = false;
+        },
+        {pay: p => hDiscardOne(p, x => !hUnit(x))},
+      ),
+    },
+    'H-BT02/0005': {
+      when: {dropStart: p => p.life > 1},
+      dropStart: async (p, c) => {
+        if (p.drop.includes(c) && (await hConfirm(p, 'ライフ1でドロップからコール？'))) {
+          payLife(p, 1);
+          await hCallDrop(p, c);
+        }
+      },
+      text: ['■自分のターン開始時、ライフ1でドロップからコール可能'],
+    },
+    'H-BT02/0006': {
+      cost: {gauge: 3, topChoice: 3},
+      onCall: async (p, c) => {
+        const a = p.deck.splice(0, 3);
+        const t = await pick(p, 'ソウルに入れる1枚を選ぶ', a);
+        hMove(a, c.soul, t);
+        p.drop.push(...a);
+      },
+      text: ['山札上3枚のうち1枚をソウル、残りをドロップへ'],
+    },
+    'H-BT02/0007': {cost: {gauge: 2, soul: {from: 'hand', max: 99, optional: true}}, text: ['手札を好きな枚数ソウルへ']},
+    'H-BT02/0008': hSoulDrop('ドロップからモンスター1枚までソウルへ', hUnit),
+    'H-BT02/0010': {
+      sneak: true,
+      callCan: p => monsters(p).some(x => hNamed(x, '月影') && monsters(p).some(y => x !== y && hNamed(y, '白夜'))),
+      onCall: async (p, c) => {
+        for (const n of ['月影', '白夜']) {
+          const t = await pick(
+            p,
+            n + 'を選ぶ',
+            monsters(p).filter(x => hNamed(x, n)),
+          );
+          if (t) toZone(t, c.soul);
+        }
+      },
+      text: ['場の月影・白夜を1枚ずつソウルへ ／ 潜影'],
+    },
+    'H-BT02/0011': hEnter('サイズ1以下の忍者を探す', p =>
+      searchDeck(p, x => hAttr(x, '忍者') && x.d.size != null && x.d.size <= 1, '忍者を選ぶ', true),
+    ),
+    'H-BT02/0012': hClone('ゲージ1でセンターにコールして攻撃対象を変更'),
+    'H-BT02/0013': {
+      dropMain: async (p, c) => {
+        if (p.life > 1 && p.drop.includes(c) && (await hConfirm(p, 'ライフ1で村雨を手札に戻す？'))) {
+          payLife(p, 1);
+          addFromDrop(p, [c]);
+        }
+      },
+      onOwnTurnEnd: async (p, c) => destroy(c),
+      text: ['■メインフェイズ開始時にライフ1で回収', '■ターン終了時、自身を破壊'],
+    },
+    'H-BT02/0015': hEnter('ゲージ＋1', hCharge(1)),
+    'H-BT02/0016': {onTurnStart: async p => damage(p, 1), text: ['■自分のターン開始時、自分にダメージ1']},
+    'H-BT02/0017': hSoulDrop('竜装機を3枚までソウルへ', x => hAttr(x, '竜装機'), 3),
+    'H-BT02/0018': {cost: {discardAttr: '竜装機'}, once: true, play: hDraw(2), text: ['竜装機を1枚捨て2枚引く ／ ターン1回']},
+    'H-BT02/0019': {
+      counter: true,
+      can: p => p.hand.some(hFate) || (p.i === G.turn && G.phase === 'main' && hWormDrop(p).length),
+      declare: p =>
+        pick(p, 'コールするモンスターを選ぶ', [...p.hand.filter(hFate), ...(p.i === G.turn && G.phase === 'main' ? hWormDrop(p) : [])]),
+      play: async (p, c, t) => {
+        if (t && canPay(p, costOf(p, t), t) && (p.hand.includes(t) || p.drop.includes(t)))
+          await chooseArea(p, t, false, p.hand.includes(t) ? p.hand : p.drop, {noRespond: true});
+      },
+      text: ['手札からサイズ1を対抗コール、またはドロップからサイズ2以下をコール'],
+    },
+    'H-BT02/0020': {
+      counterAct: true,
+      actInAttack: true,
+      ...hUse(
+        'センター破壊で打撃力＋1',
+        (p, c) => G.turn === p.i && p.field.center && p.used[c.uid] !== G.turnNo,
+        async (p, c, t) => {
+          p.used[c.uid] = G.turnNo;
+          if (t && (await destroy(t))) hMod(c, 0, 0, 1);
+        },
+        {declare: p => p.field.center},
+      ),
+    },
+    'H-BT02/0022': {
+      aura: (p, c) => ({left: {crit: 1}, right: {kw: ['貫通']}, center: {def: 4000}})[areaOf(c)],
+      text: ['中央は防御力＋4000、左は打撃力＋1、右は貫通'],
+    },
+    'H-BT02/0023': hOnKill(
+      '拳装備中なら相手1枚のソウルを全て落とす',
+      async p => {
+        const t = await pick(
+          p,
+          'ソウルを全て落とすカードを選ぶ',
+          hOpp(p).filter(x => x.soul.length),
+          true,
+        );
+        if (t) foe(p).drop.push(...t.soul.splice(0));
+      },
+      p => hFist(p) && hOpp(p).some(x => x.soul.length),
+    ),
+    'H-BT02/0024': hDestroyOnEnter(hSide, hFist),
+    'H-BT02/0025': {
+      onKnightHit: async p => {
+        if (p.gauge.length && (await hConfirm(p, 'ゲージ1で1枚引く？'))) {
+          await pay(p, {gauge: 1});
+          draw(p, 1);
+        }
+      },
+      text: ['■竜騎士がダメージを与えた時、ゲージ1でドロー1'],
+    },
+    'H-BT02/0026': hEnter('ドラゴンワールドの設置魔法を探す', p =>
+      searchDeck(p, x => x.d.world === 'ドラゴンワールド' && x.d.type === 'spell' && x.d.set, '設置魔法を選ぶ', true),
+    ),
+    'H-BT02/0027': {
+      when: {onOwnTurnEnd: (p, c) => !hWith(p, c, x => hAttr(x, '竜騎士'))},
+      onOwnTurnEnd: (p, c) => destroy(c),
+      text: ['■ターン終了時、他の竜騎士がいないと自身を破壊'],
+    },
+    'H-BT02/0028': {
+      aura: (p, c) => (hWith(p, c, x => hAttr(x, '竜騎士')) ? {kw: ['移動']} : null),
+      onMoved: hCharge(1),
+      text: ['他の竜騎士がいると移動', '■移動した時にゲージ＋1'],
+    },
+    'H-BT02/0029': {
+      ...hUse(
+        'ゲージ1で防御力−3000',
+        p => p.gauge.length,
+        async (p, c, t) => hMod(t, 0, -3000),
+        {declare: p => pick(p, '対象を選ぶ', hAll()), pay: p => pay(p, {gauge: 1})},
+      ),
+      aura: (p, c) => (hWith(p, c, hIsThunder) ? {kw: ['移動']} : null),
+    },
+    'H-BT02/0030': {
+      set: true,
+      auraAll: (p, t) => (h4000(t) ? {kw: ['貫通']} : null),
+      ...hReviveAct('ゲージ1で攻撃力4000のサイズ1武装騎竜をコール', p => p.gauge.length, h4000, {gauge: 1}, false),
+    },
+    'H-BT02/0031': {
+      set: true,
+      saveFist: true,
+      auraAll: (p, t) => (hUnit(t) && hNamed(t, '紅蓮') ? {pow: 2000} : null),
+      text: ['設置 ／ 紅蓮の攻撃力＋2000・拳を破壊から救う'],
+    },
+    'H-BT02/0032': hEnter('サイズ1以下の爆雷をコール', async p =>
+      hCallDrop(
+        p,
+        await pick(
+          p,
+          '爆雷を選ぶ',
+          hFromDrop(p, x => hUnit(x) && x.d.size <= 1 && x.d.text.some(t => t.includes('爆雷'))),
+          true,
+        ),
+      ),
+    ),
+    'H-BT02/0034': {sneak: true, ...hHit('ゲージ＋1', hCharge(1))},
+    'H-BT02/0035': hDrawIf('ライフ6以下で百鬼がいる', p => p.life <= 6 && hCount(p, '百鬼')),
+    'H-BT02/0036': {
+      set: true,
+      ...hReviveAct(
+        'ライフ1で髑髏武者を無料コール',
+        p => p.life > 1,
+        x => hMon('髑髏武者')(x) && x.d.size <= 2,
+        {life: 1},
+        true,
+      ),
+    },
+    'H-BT02/0037': {
+      counter: true,
+      declare: async p => (G.turn === p.i && G.phase === 'final' ? hOption(p, '効果を選ぶ', ['相手にダメージ2', 'ライフ0に備える']) : 1),
+      play: async (p, c, t) => {
+        if (t) p.escapeHit = G.turnNo;
+        else await damage(foe(p), 2);
+      },
+      text: ['相手にダメージ2、または手札全てと引き換えにライフ1で耐えてダメージ2'],
+    },
+    'H-BT02/0038': hWalker,
+    'H-BT02/0041': {
+      auraAll: (p, t) => (hAttr(t, '武器') && hFairies(p) >= 10 ? {crit: 3} : null),
+      onDestroyedAny: async p => {
+        p.drop.push(...p.deck.splice(0, 2));
+      },
+      text: ['妖精10枚以上で武器の打撃力＋3', '■破壊された時、山札2枚をドロップへ'],
+    },
+    'H-BT02/0042': hArea('center', '超青竜 テスラマグナ'),
+    'H-BT02/0043': {
+      soulAura: (p, t) => (hAttr(t, 'ネオドラゴン') ? {pow: 2000, crit: 1} : null),
+      text: ['星合体 ／ ネオドラゴンに攻撃力＋2000・打撃力＋1'],
+    },
+    'H-BT02/0044': hBreak(p => monsters(foe(p)).filter(x => val(x, 'def') <= 3000), true),
+    'H-BT02/0045': guardFighter(hHeal(1)),
+    'H-BT02/0046': {
+      ...finisher(4, (p, q) => bothOpen(p, q) && monsters(p).some(x => sizeOf(x) >= 2 && x.d.attr.includes('ネオドラゴン')), true),
+      notNullified: true,
+    },
+    'H-BT02/0047': {
+      onlyWarMachines: true,
+      ...hInterrupt(
+        '戦神機を捨てて反撃',
+        (p, c) => hTargeted(p, c) && p.hand.some(x => hAttr(x, '戦神機')),
+        async (p, c) => hMod(c, 0, 0, 0, '反撃'),
+        p => hDiscardOne(p, x => hAttr(x, '戦神機')),
+      ),
+    },
+    'H-BT02/0050': {
+      callCan: p => fieldCards(p).some(hIsThunder),
+      auraAll: (p, t) => (hUnit(t) && hIsThunder(t) ? {kw: ['移動']} : null),
+      text: ['迅雷騎士団がいる時にコール・迅雷騎士団へ移動を付与'],
+    },
+    'H-BT02/0051': hGuardBreak(
+      p => hNamed(p.field.left, '紅蓮') && hNamed(p.field.right, '紅蓮'),
+      () => true,
+    ),
+    'H-BT02/0052': {
+      counter: true,
+      can: p => foeAttacking(p) && monsters(p).includes(G.battle.target) && sizeOf(G.battle.target) <= 2,
+      declare: () => G.battle?.target,
+      play: async (p, c, t) => {
+        if (t && t !== 'fighter' && areaOf(t)) await leave(t, () => toZone(t, p.hand));
+        chargeTop(p, 1);
+      },
+      text: ['攻撃されたサイズ2以下を手札へ ／ ゲージ＋1'],
+    },
+    'H-BT02/0053': hEnter(
+      '相手にダメージ1 ／ 同名ターン1回',
+      async (p, c) => {
+        p.nameUsed.roar = G.turnNo;
+        await damage(foe(p), 1);
+      },
+      p => p.nameUsed.roar !== G.turnNo,
+    ),
+    'H-BT02/0054': {...hDestroyOnEnter(p => monsters(foe(p)).filter(x => sizeOf(x) === 2)), dieAtTurnEnd: true},
+    'H-BT02/0055': hEnter(
+      '相手の手札から1枚を山札の下へ、相手が2枚引く',
+      async p => {
+        const o = foe(p);
+        const t = await ask(
+          p,
+          '山札の下に戻すカードを選ぶ',
+          o.hand.map(x => ({label: x.d.name, card: cardView(x), value: x})),
+        );
+        if (hMove(o.hand, o.deck, t)) draw(o, 2);
+      },
+      p => foe(p).hand.length > 0,
+    ),
+    'H-BT02/0058': hGuardBreak(p => G.battle.atk.length > 1 && monsters(p).includes(G.battle.target), hUnit),
+    'H-BT02/0059': {
+      ...hUniq,
+      onOwnTurnEnd: async p => {
+        const t = await pick(
+          p,
+          'センターにコールする百鬼を選ぶ',
+          hFromDrop(p, x => hMon('百鬼')(x) && x.d.size <= 1),
+          true,
+        );
+        if (t) await call(p, t, 'center', false, p.drop, {noRespond: true});
+      },
+      text: ['■ターン終了時、ドロップのサイズ1以下の百鬼をセンターへ'],
+    },
+    'H-BT02/0060': hNegateCall('サイズ2以下', x => sizeOf(x) <= 2),
+    'H-BT02/0062': hInterrupt('自身をドロップして攻撃を無効化', foeAttacking, hNoAttack, (p, c) => toDrop(c)),
+    'H-BT02/0064': hEnter(
+      '手札1枚を交換',
+      async p => {
+        if (await hDiscard(p, 1, () => true, true)) draw(p, 1);
+      },
+      (p, c) => hWith(p, c, x => hUnit(x) && (hAttr(x, 'ワイダーサカー') || hAttr(x, '妖精'))),
+    ),
+    'H-BT02/0065': hWalker,
+    'H-BT02/0066': {...hBreak(hAll), can: p => hFairies(p) >= 6 && hAll().length},
+    'H-BT02/0068': {
+      counter: true,
+      once: true,
+      can: p => G.turn !== p.i && hCount(p, 'ワイダーサカー') >= 2 && (hSpellFoe(p) || hCallFoe(p, x => sizeOf(x) === 3)),
+      play: async p => {
+        if (hSpellFoe(p)) G.resp.nullified = true;
+        else if (G.callResp) G.callResp.negated = true;
+      },
+      text: ['相手ターン、ワイダーサカー2枚以上でサイズ3のコールか魔法を無効化'],
+    },
+    'H-BT02/0069': {
+      can: p => ['アースガルド', 'オリンピア', '英雄', 'ワイダーサカー', '神', '妖精'].every(a => p.drop.some(x => hAttr(x, a))),
+      play: async p => {
+        p.deck.push(...p.drop.splice(0));
+        shuffle(p.deck);
+        await damage(foe(p), 6);
+      },
+      text: ['6属性がドロップにそろえば全て山札に戻し相手にダメージ6'],
+    },
+    'H-BT02/0070': hEnter('ゲージ＋1', hCharge(1)),
+    'H-BT02/0071': hArea('left', '超玄武 マトリクス'),
+    'H-BT02/0072': {sealSmall: true, text: ['星合体 ／ ネオドラゴンと戦う元のサイズ2以下の能力を無効化']},
+    'H-BT02/0074': hHit('ゲージ＋1', hCharge(1)),
+    'H-BT02/0075': {
+      cost: {discard: 1},
+      ...hInterrupt(
+        'ジェネリックを捨てて攻撃を無効化',
+        (p, c) => hTargeted(p, c) && p.hand.some(x => x.d.world === 'ジェネリック'),
+        hNoAttack,
+        p => hDiscardOne(p, x => x.d.world === 'ジェネリック'),
+      ),
+    },
+    'H-BT02/0076': hOnKill('ゲージ＋1', hCharge(1)),
+    'H-BT02/0077': {
+      counter: true,
+      cost: {discard: 1},
+      freeWithWar: true,
+      play: async p => {
+        p.damageZero = true;
+      },
+      text: ['手札1枚、戦神機がいれば無料 ／ 次のダメージを0にする'],
+    },
+    'H-BT02/0078': hCond('他の迅雷騎士団がいれば貫通', (p, c) => hWith(p, c, hIsThunder), {kw: ['貫通']}),
+    'H-BT02/0080': hCond('拳の装備中に移動', hFist, {kw: ['移動']}),
+    'H-BT02/0081': hUse(
+      '他のシステミックをドロップして打撃力＋1・2回攻撃',
+      (p, c) => hWith(p, c, x => hNamed(x, 'システミック')),
+      async (p, c) => hMod(c, 0, 0, 1, '2回攻撃'),
+      {
+        pay: async (p, c) => {
+          const t = await pick(
+            p,
+            'ドロップするカードを選ぶ',
+            fieldCards(p).filter(x => x !== c && hNamed(x, 'システミック')),
+          );
+          if (t) toDrop(t);
+        },
+      },
+    ),
+    'H-BT02/0083': {
+      can: p => new Set(monsters(p).map(x => x.d.name)).size >= 3,
+      play: async p => monsters(p).forEach(x => hMod(x, 10000)),
+      text: ['モンスター3種で味方モンスターの攻撃力＋10000'],
+    },
+    'H-BT02/0085': {dieAtTurnEnd: true, text: ['ターン終了時に自身を破壊']},
+    'H-BT02/0087': {
+      burstKeys: ['onFoeEquip'],
+      when: {onFoeEquip: (p, c) => p.used[c.uid] !== G.turnNo},
+      onFoeEquip: async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        await damage(foe(p), 1);
+      },
+      text: ['■爆雷 ／ 相手が装備した時にダメージ1'],
+    },
+    'H-BT02/0088': hBreak(p => foe(p).sets.filter(x => x.d.type === 'spell')),
+    'H-BT02/0089': {
+      counter: true,
+      ...hChoose(monsters, t => {
+        if (G.battle) G.battle.target = t;
+      }),
+      can: p => foeAttacking(p) && monsters(p).length,
+      text: ['攻撃対象を自分のモンスターに変更'],
+    },
+    'H-BT02/0090': hCond('ドロップに天下五剣があれば打撃力＋1・貫通', p => p.drop.some(x => hNamed(x, '天下五剣')), {crit: 1, kw: ['貫通']}),
+    'H-BT02/0091': hCond('ウェルシュと並ぶと打撃力＋1', p => fieldCards(p).some(x => x.d.name === '赤竜 ウェルシュ'), {crit: 1}),
+    'H-BT02/0092': hEnter('山札上3枚をドロップ', async p => {
+      p.drop.push(...p.deck.splice(0, 3));
+    }),
+    'H-BT02/0093': hCond('グウィバーと並ぶと打撃力＋1', p => fieldCards(p).some(x => x.d.name === '白竜 グウィバー'), {crit: 1}),
+    'H-BT02/0095': {
+      counter: true,
+      can: p => G.turn !== p.i && G.afterFirst && !G.endAttacks,
+      play: async () => {
+        G.endAttacks = true;
+      },
+      text: ['相手の最初のバトル終了時、アタックフェイズを終了'],
+    },
+    'H-BT02/0096': {
+      once: true,
+      can: p => p.drop.filter(x => hAttr(x, 'ルーン')).length >= 5,
+      play: async p => {
+        chargeTop(p, 1);
+        draw(p, 1);
+      },
+      text: ['ルーン5枚以上がドロップにあればゲージ＋1・1枚引く'],
+    },
+    'H-BT02/0099': hArea('right', '超白虎 アキシオン'),
+    'H-BT02/0102': {breakItemOnHit: true, text: ['星合体 ／ ネオドラゴンが相手にダメージを与えた時、相手のアイテムを破壊']},
+    'H-BT02/0105': {
+      can: p => monsters(p).filter(x => x.d.world === 'ジェネリック').length >= 2,
+      play: () => hClear(hAll()),
+      text: ['ジェネリック2枚以上で場の全カードを破壊'],
+    },
+    'H-BT02/0106': {...hRecover(hMon('戦神機')), text: ['ドロップから戦神機を回収']},
+    'H-BT02/0107': {
+      counter: true,
+      ...hChoose(
+        p => opposing(p, 2),
+        t => {
+          t.rest = true;
+        },
+      ),
+      text: ['対抗 ／ 相手のサイズ2以下をレスト'],
+    },
+    'H-BT02/0109': {
+      burstKeys: ['onAttackNullified'],
+      cost: {gauge: 2, soul: {from: 'field', filter: hMon('百鬼'), max: 3, min: 1, optional: true}},
+      onAttackNullified: hAutoDamage(1),
+      text: ['百鬼1枚以上をソウルへ', '■爆雷 ／ 攻撃が無効化された時に1ダメージ'],
+    },
+    'H-BT02/0111': {...hDiscardDraw('百鬼', 1), soulAura: (p, t) => (hUnit(t) ? {kw: ['移動']} : null)},
+    'H-EB02/0001': {
+      ...hBattleSoul,
+      alsoTransform: true,
+      aura: (p, c) => (c.soul.length >= 3 ? {crit: 1} : null),
+      text: ['■登場した時・搭乗した時、ドロップのブレイブマシンを1枚までソウルへ', 'ソウル3枚以上で打撃力＋1'],
+    },
+    'H-EB02/0002': hUse(
+      'ゲージ1で山札の種類を当てて破壊・2回攻撃',
+      (p, c) =>
+        p.used[c.uid] !== G.turnNo && p.gauge.length && new Set(p.drop.filter(x => hAttr(x, 'ヒーロー')).map(x => x.d.name)).size >= 2,
+      async (p, c) => {
+        const kind = await ask(p, '種類を宣言', [
+          {label: 'モンスター', value: 'monster'},
+          {label: '魔法', value: 'spell'},
+        ]);
+        const x = p.deck.shift();
+        if (!x) return;
+        p.drop.push(x);
+        log(x.d.name + 'を公開');
+        if (x.d.type === kind) {
+          const t = await pick(p, '破壊するモンスター', monsters(foe(p)));
+          if (t) await destroy(t);
+          hMod(c, 0, 0, 0, '2回攻撃');
+        }
+      },
+      {
+        pay: async (p, c) => {
+          p.used[c.uid] = G.turnNo;
+          await pay(p, {gauge: 1});
+        },
+      },
+    ),
+    'H-EB02/0003': {
+      ...hDestroyOnEnter(p => monsters(foe(p))),
+      cost: {gauge: 1, discardAttr: 'ダークヒーロー'},
+      returnAfterBattle: true,
+      text: ['■登場した時、相手モンスターを1枚破壊', 'バトル終了時に手札へ戻る'],
+    },
+    'H-EB02/0004': hOnKill(
+      '変身中ならスタンド',
+      async (p, c) => {
+        if (areaOf(c)) c.rest = false;
+      },
+      hForm,
+    ),
+    'H-EB02/0005': hOnKill('ドロー1', hDraw(1)),
+    'H-EB02/0007': hEnter('山札からガイグレンダーを1枚まで手札へ', hFindGai),
+    'H-EB02/0008': hFellowKill(
+      'ヒーローのモンスターなら打撃力＋1',
+      async (p, c) => hMod(c, 0, 0, 1),
+      (p, c, atk) => atk?.some(x => hAttr(x, 'ヒーロー') && areaOf(x) !== 'item'),
+    ),
+    'H-EB02/0009': {
+      ...hUse('ゲージ2でガイグレンダーを探す', (p, c) => c.transformed && p.gauge.length >= 2, hFindGai, {pay: p => pay(p, {gauge: 2})}),
+      transform: true,
+      transformCost: {gauge: 1, optionalForm: hGai},
+    },
+    'H-EB02/0010': {canSneak: hDarkActive, ...hHit('自身を手札に戻す。仲間のダークヒーローがいれば潜影', async (p, c) => toZone(c, p.hand))},
+    'H-EB02/0011': {
+      play: async p => {
+        const mon = await hConfirm(p, '同じサイズのモンスターを最大2枚？（いいえでアイテム）');
+        const x = await hDropGet(p, t => hDark(t) && (mon ? hUnit(t) : t.d.type === 'item'));
+        if (mon && x) await hDropGet(p, t => hDark(t) && hUnit(t) && t.d.size === x.d.size);
+      },
+      text: ['ダークヒーローの同サイズ2体までかアイテム1枚までを回収'],
+    },
+    'H-EB02/0012': {
+      canSneak: hDarkActive,
+      onAllyLeft: hDraw(1),
+      text: ['他のダークヒーローがいれば潜影', '■自分の攻撃フェイズに味方モンスターが離れた時、ドロー1（ターン1回）'],
+    },
+    'H-EB02/0013': {
+      transform: true,
+      transformCost: {gauge: 2, returnForm: x => hAttr(x, 'カルテットファイブ')},
+      callCan: () => false,
+      capAttack: 3,
+      ...hUse(
+        'カルテットファイブを捨ててサイズ2以下を破壊',
+        p => p.hand.some(x => hAttr(x, 'カルテットファイブ')),
+        async p => {
+          if (await hDiscard(p, 1, x => hAttr(x, 'カルテットファイブ'), true)) {
+            const t = await pick(
+              p,
+              '破壊する対象',
+              G.p.flatMap(monsters).filter(x => sizeOf(x) <= 2),
+            );
+            if (t) await destroy(t);
+          }
+        },
+      ),
+    },
+    'H-EB02/0015': {
+      onEnter: hCharge(1),
+      ...hAfterDeath,
+      when: {afterCombat: hDarkActive},
+      text: ['■登場した時、ゲージ＋1', '■バトル終了時に他のダークヒーローがいれば自身を破壊'],
+    },
+    'H-EB02/0017': hEnter('ライフ1でRDを回収', async p => {
+      if (p.life > 1 && (await hConfirm(p, 'ライフ1を払う？'))) {
+        await pay(p, {life: 1});
+        await hDropGet(p, x => hNamed(x, 'RD'));
+      }
+    }),
+    'H-EB02/0018': {
+      noCenter: true,
+      auraAll: (p, t) => (monsters(p).includes(t) && monsters(p).filter(x => hNamed(x, 'RD')).length >= 2 ? {kw: ['移動']} : null),
+      text: ['センター不可。RDが2体以上なら味方全員に移動'],
+    },
+    'H-EB02/0019': {
+      handAct: {label: '捨ててゲージ＋2', can: hForm, pay: (p, c) => discardHand(p, c), run: hCharge(2)},
+      text: ['■【起動】変身中に手札から捨ててゲージ＋2'],
+    },
+    'H-EB02/0020': {...hFellowKill('ゲージ＋1', hCharge(1)), auraAll: (p, t, s) => (t !== s && hAttr(t, 'ヒーロー') ? {pow: 1000} : null)},
+    'H-EB02/0022': {
+      ...hRideSoul(null),
+      soulDouble: true,
+      text: ['■【起動】搭乗カードのソウルへ', '■【起動】ライフ6以下でゲージ1を払い搭乗カードに2回攻撃'],
+    },
+    'H-EB02/0023': {
+      when: {dropEnter: (p, c, m) => hDark(m) && sizeOf(m) >= 2 && p.armyTurn !== G.turnNo},
+      dropEnter: async (p, c) => {
+        if (p.drop.includes(c) && (await hConfirm(p, 'ドロップからコール？'))) {
+          p.armyTurn = G.turnNo;
+          await hCallDrop(p, c);
+        }
+      },
+      text: ['■サイズ2以上のダークヒーローが登場した時、ドロップからコール（ターン1回）'],
+    },
+    'H-EB02/0024': {
+      ...hBreak(hOpp),
+      can: p => p.life <= 6 && hRiding(p) && hOpp(p).length > 0,
+      text: ['搭乗中でライフ6以下なら相手のカードを1枚破壊'],
+    },
+    'H-EB02/0025': {...hFightBoost('ブレイブマシン', () => [0, 5000, '反撃']), text: ['対抗 ／ 戦闘中のブレイブマシンの防御力＋5000・反撃']},
+    'H-EB02/0026': exchangeHand,
+    'H-EB02/0027': {
+      counter: true,
+      once: true,
+      cost: {destroyAttr: 'ダークヒーロー'},
+      play: async p => {
+        chargeTop(p, 1);
+        draw(p, 1);
+      },
+      text: ['対抗 ／ ダークヒーローを破壊してゲージ＋1・ドロー1（ターン1回）'],
+    },
+    'H-EB02/0028': {
+      ...hUniq,
+      when: {onOwnEnter: (p, c, m) => hDark(m) && p.used[c.uid] !== G.turnNo},
+      onOwnEnter: async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        draw(p, 1);
+      },
+      text: ['■ダークヒーローが登場した時、ドロー1（ターン1回）'],
+    },
+    'H-EB02/0029': {
+      ...hUniq,
+      when: {onOwnEnter: hWhenMachine, onRide: hWhenMachine},
+      onRide: hMachineCharge,
+      onOwnEnter: hMachineCharge,
+      saveRide: true,
+      text: ['■ブレイブマシンが登場した時か搭乗した時、ゲージ＋1（ターン1回）', '■ライフ0で搭乗カードを破壊してライフ1で復活'],
+    },
+    'H-EB02/0030': {...hRecover(hMon('ヒーロー')), extraUnlessForm: true, text: ['変身していなければ追加ゲージ1。ヒーローを回収']},
+    'H-EB02/0031': {
+      ...hSearch(x => hDark(x) && (hUnit(x) || x.d.type === 'item')),
+      counter: true,
+      can: p => G.darkBroken === p,
+      text: ['対抗 ／ 小型ダークヒーローが破壊された時、山札からダークヒーロー1枚（ターン1回）'],
+    },
+    'H-EB02/0032': finisher(4, (p, q, w) => q.life <= 4 && !monsters(p).length && w?.d.attr.includes('ダークヒーロー'), true),
+    'H-EB02/0033': {
+      can: p => hRiding(p) && foe(p).life <= 5,
+      play: async p => {
+        await damage(foe(p), 2, true);
+        if (!G.over && hRiding(p) && p.field.item.soul.length) await damage(foe(p), p.field.item.soul.length, true);
+      },
+      text: ['搭乗中で相手ライフ5以下なら軽減不能のダメージ2とソウル枚数分'],
+    },
+    'H-EB02/0034': {
+      cost: {gauge: 1, soul: {from: 'field', max: 2, filter: hMon('ブレイブマシン')}},
+      text: ['場のブレイブマシン2体をソウルへ'],
+    },
+    'H-EB02/0035': hAfterDeath,
+    'H-EB02/0036': {
+      onAttack: async p => {
+        if (p.gauge.length) await pay(p, {gauge: 1});
+      },
+      text: ['■攻撃した時、ゲージ1を払う'],
+    },
+    'H-EB02/0037': hFormChange(true),
+    'H-EB02/0038': hFormChange(false),
+    'H-EB02/0039': {
+      ...hAfterDeath,
+      ...hUse(
+        'ダークヒーローを捨てダメージ1（バトル終了時に自身を破壊）',
+        (p, c) => p.used[c.uid] !== G.turnNo && p.hand.some(hDark),
+        async (p, c) => {
+          p.used[c.uid] = G.turnNo;
+          if (await hDiscard(p, 1, hDark, true)) await damage(foe(p), 1);
+        },
+      ),
+    },
+    'H-EB02/0041': hOnKill('ゲージ＋1', hCharge(1)),
+    'H-EB02/0042': hAfterDeath,
+    'H-EB02/0043': hRideSoul({kw: ['貫通']}),
+    'H-EB02/0045': hFellowKill(
+      '相手の設置魔法を破壊',
+      async p => {
+        const t = await pick(p, '破壊する設置魔法', foe(p).sets);
+        if (t) await destroy(t);
+      },
+      p => foe(p).sets.length,
+    ),
+    'H-EB02/0046': {...hAfterDeath, ...hHit('相手ゲージを1枚落とす。バトル終了時に自身を破壊', async p => hDropGauge(foe(p)))},
+    'H-EB02/0047': hFellowKill(
+      'ライフ＋1（ターン1回）',
+      async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        heal(p, 1);
+      },
+      (p, c) => p.used[c.uid] !== G.turnNo,
+    ),
+    'H-EB02/0049': {afterCombat: async (p, c) => toZone(c, p.deck), text: ['■バトル終了時にデッキの下へ']},
+    'H-EB02/0051': hRideSoul({pow: 1000, def: 1000}),
+    'H-EB02/0052': {
+      cost: {gauge: 2, mill: 1},
+      play: async (p, c, t) => {
+        if (hDark(t)) {
+          if (foe(p).field.item) await destroy(foe(p).field.item);
+          heal(p, 2);
+        } else c.movedToHand = true;
+      },
+      declare: p => p.deck[0],
+      text: ['山札の上を落とし、ダークヒーローなら相手のアイテムを破壊してライフ＋2。それ以外は自身を回収'],
+    },
+    'H-EB02/0053': {
+      counter: true,
+      can: p => p.i !== G.turn && G.phase === 'main',
+      play: async () => hClear(G.p.flatMap(monsters)),
+      text: ['対抗 ／ 相手メインフェイズに全モンスターを破壊'],
+    },
+    'H-EB02/0054': {
+      ...hBreak(hOpp, true),
+      cost: {life: 1, dropRide: true},
+      can: p => hRiding(p) && hOpp(p).length > 0,
+      text: ['対抗 ／ 搭乗中のカードをドロップし相手のカードを破壊'],
+    },
+    'H-EB02/0055': {
+      ...hFightBoost('ヒーロー', t => (t.transformed ? [6000, 6000] : [2000, 2000])),
+      text: ['対抗 ／ 戦闘中のヒーローの攻防＋2000、変身中なら合計＋6000'],
+    },
+    'H-EB02/0056': {
+      can: p => hRiding(p) || hForm(p),
+      declare: p => p.field.item,
+      play: async (p, c, t) => hMod(t, 5000, 0, 1, '貫通'),
+      text: ['変身か搭乗中のアイテムに攻撃力＋5000・打撃力＋1・貫通'],
+    },
+    'H-EB02/0057': {
+      can: hRiding,
+      play: async p => {
+        if (hRiding(p)) p.field.item.tm.sneak = G.turnNo;
+      },
+      text: ['搭乗中のカードに潜影'],
+    },
+    'H-EB02/0058': hIntercept('ヒーロー'),
+    'H-EB02/0059': {
+      counter: true,
+      can: p => foeAttacking(p) && G.battle.atk.length === 1 && val(G.battle.atk[0], 'pow') <= 4000,
+      play: hNoAttack,
+      text: ['対抗 ／ 攻撃力4000以下の単独攻撃を無効化'],
+    },
+    'H-EB02/0060': {
+      counter: true,
+      play: async p => {
+        p.damageCut = {n: 2};
+      },
+      text: ['対抗 ／ 次のダメージを2減らす'],
+    },
+    'H-EB02/0062': {
+      can: p => foe(p).brokenTurn === G.turnNo && foe(p).brokenCount >= 2,
+      play: hAutoDamage(3),
+      text: ['このターン相手モンスターが2体以上破壊されていればダメージ3'],
+    },
+    'H-EB02/0063': {
+      can: p => p.life <= 3,
+      play: async (p, c) => {
+        const won = await janken(p);
+        if (!G.jankenTie) await damage(won ? foe(p) : p, 3);
+        if (!G.over && p.gauge.length >= 2 && (await hConfirm(p, 'ゲージ2で同名カードを探す？'))) {
+          await pay(p, {gauge: 2});
+          await searchDeck(p, x => x.d.name === c.d.name, '同名カードを探す', true);
+        }
+      },
+      text: ['ライフ3以下でジャンケン、敗者にダメージ3。ゲージ2で同名を検索'],
+    },
+    'H-EB03/0001': {
+      suppressLink: p => p.drop.filter(hEither('武装騎竜')).length >= 10,
+      ...hInterrupt(
+        '武装騎竜か百鬼をドロップしてスタンド（ターン1回）',
+        (p, c) => G.turn === p.i && p.used[c.uid] !== G.turnNo && fieldCards(p).some(hEither('武装騎竜')),
+        async (p, c) => {
+          if (areaOf(c)) c.rest = false;
+        },
+        async (p, c) => {
+          p.used[c.uid] = G.turnNo;
+          return hSpendField(p, hEither('武装騎竜'));
+        },
+      ),
+    },
+    'H-EB03/0002': {
+      dropAct: {
+        label: 'ライフ1と髑髏武者か百鬼でコール',
+        can: (p, c) => p.life > 1 && canPay(p, c.d.cost, c) && fieldCards(p).some(hEither('髑髏武者')),
+        pay: async p => {
+          if (!(await hSpendField(p, hEither('髑髏武者')))) return false;
+          payLife(p, 1);
+        },
+        run: hCallDrop,
+      },
+      text: ['■【起動】ライフ1と場の髑髏武者か百鬼を払い、ドロップからコール'],
+    },
+    'H-EB03/0003': {
+      handCounter: {
+        label: '味方をドロップしてコール',
+        can: (p, c) => G.turn === p.i && p.arrived !== G.turnNo && fieldCards(p).some(hEither('ダークヒーロー')) && canPay(p, c.d.cost, c),
+        pay: async p => {
+          p.arrived = G.turnNo;
+          return hSpendField(p, hEither('ダークヒーロー'));
+        },
+        run: async (p, c) => {
+          if (p.hand.includes(c)) await chooseArea(p, c, false, p.hand, {noRespond: true});
+        },
+      },
+      when: {afterCombat: (p, c) => G.battle?.atk.includes(c)},
+      afterCombat: async (p, c) => toZone(c, p.hand),
+      text: ['■【対抗】【起動】自ターンにダークヒーローか百鬼をドロップしてコール', '■自身の攻撃のバトル終了時に手札へ'],
+    },
+    'H-EB03/0004': {
+      copyBurst: true,
+      cost: {gauge: 2, soul: {from: 'field', filter: hMon('百鬼'), min: 1, max: 4, optional: true}},
+      ...hUse(
+        '百鬼を手札からソウルに入れ、爆雷を引き継ぐ',
+        (p, c) => p.used[c.uid] !== G.turnNo && p.hand.some(hHundred),
+        async (p, c) => {
+          p.used[c.uid] = G.turnNo;
+          if (areaOf(c)) hMove(p.hand, c.soul, await pick(p, 'ソウルへ', p.hand.filter(hHundred), true));
+        },
+      ),
+    },
+    'H-EB03/0005': {
+      counter: true,
+      notNullified: true,
+      can: p => foeAttacking(p) && hCount(p, '百鬼') >= 2,
+      play: async p => {
+        await hNoAttack();
+        await damage(foe(p), 1);
+      },
+      text: ['対抗 ／ 百鬼2枚以上で攻撃を無効化しダメージ1。無効化されない'],
+    },
+    'H-EB03/0006': {
+      weaponDouble: true,
+      ...hUse(
+        'ライフ5以下で武器のソウルへ。ソウルから捨てて2回攻撃',
+        p => p.life <= 5 && hWeapon(p),
+        async (p, c) => {
+          if (hWeapon(p)) toZone(c, p.field.item.soul);
+        },
+      ),
+    },
+    'H-EB03/0007': hEnter('山札から百鬼の設置魔法を探す', hSearch(x => hHundred(x) && x.d.set && x.d.type === 'spell').play),
+    'H-EB03/0008': {
+      when: {onEffectHit: p => p.mist !== G.turnNo},
+      onEffectHit: async p => {
+        p.mist = G.turnNo;
+        draw(p, 1);
+      },
+      text: ['■効果ダメージを与えた時、ドロー1（同名ターン1回）'],
+    },
+    'H-EB03/0009': hUse(
+      'ライフ2で手札のサイズ3を無料コール',
+      (p, c) => p.life > 2 && p.hand.some(hBig) && p.used[c.uid] !== G.turnNo,
+      async (p, c, t) => {
+        if (t && p.hand.includes(t)) await chooseArea(p, t, false, p.hand, {free: true, noRespond: true});
+      },
+      {
+        declare: p => pick(p, 'コールするサイズ3', p.hand.filter(hBig)),
+        pay: async (p, c) => {
+          p.used[c.uid] = G.turnNo;
+          payLife(p, 2);
+        },
+      },
+    ),
+    'H-EB03/0010': {
+      ...hUniq,
+      when: {onFoeMain: p => p.gauge.length && p.drop.some(t => hUnit(t) && t.d.size <= 1)},
+      onFoeMain: hSidesCall,
+      onSetLeft: hAutoDamage(1),
+      text: ['■相手メインフェイズ開始時、ゲージ1で小型2体までを左右にコール', '■ドロップに置かれた時、ダメージ1'],
+    },
+    'H-EB03/0011': hBurst('onFoeSpell', () => true, '相手の魔法'),
+    'H-EB03/0012': {
+      ...hUniq,
+      copyBurst: true,
+      cost: {gauge: 2, soul: {from: 'drop', max: 2}},
+      text: ['設置 ／ ドロップ2枚をソウルへ。爆雷を引き継ぐ'],
+    },
+    'H-EB03/0013': hBurstSoul(1, 2, true),
+    'H-EB03/0014': {cost: {sacrifice: 1, gauge: 2}, ...hBurst('onFoeEnter', () => true, '相手モンスターの登場')},
+    'H-EB03/0015': {
+      counter: true,
+      ...hChoose(
+        p => monsters(p),
+        async (t, p) => {
+          if (await destroy(t)) heal(p, 3);
+        },
+      ),
+      can: p => hCount(p, '百鬼') && monsters(p).length,
+      text: ['対抗 ／ 百鬼がいれば味方1体を破壊してライフ＋3'],
+    },
+    'H-EB03/0016': {
+      centerAttackOnly: true,
+      onHit: hCharge(1),
+      onDestroyHit: hCharge(1),
+      text: ['左右への攻撃不可', '■攻撃で破壊した時かダメージを与えた時、ゲージ＋1'],
+    },
+    'H-EB03/0017': hBurstSoul(1, 1, false),
+    'H-EB03/0018': {onAttack: async p => damage(p, 1), text: ['■攻撃した時、自分にダメージ1']},
+    'H-EB03/0019': {
+      handCounter: {
+        label: '自身を捨てサイズ3を回収',
+        can: p => monsters(p).some(t => sizeOf(t) === 3) && p.gauge.length > 0,
+        declare: p => pick(p, '回収するサイズ3', p.drop.filter(hBig)),
+        pay: async (p, c) => {
+          await discardHand(p, c);
+          await pay(p, {gauge: 1});
+        },
+        run: async (p, c, t) => {
+          if (t && p.drop.includes(t)) addFromDrop(p, [t]);
+        },
+      },
+      text: ['■【対抗】【起動】サイズ3がいればゲージ1と自身を捨てサイズ3を回収'],
+    },
+    'H-EB03/0020': {noCenter: true, ...hBurst('onFoeGauge', () => true, '相手のゲージ増加'), onBurstHit: async (p, c) => toDrop(c)},
+    'H-EB03/0021': {
+      once: true,
+      counter: true,
+      ...hChoose(
+        p => monsters(p),
+        async (t, p) => {
+          await destroy(t);
+          chargeTop(p, 1);
+        },
+      ),
+      text: ['対抗 ／ 味方1体を破壊してゲージ＋1（ターン1回）'],
+    },
+    'H-EB03/0023': {
+      callCan: hEnemyReady,
+      onEffectHit: async (p, c) => {
+        if (areaOf(c)) {
+          toDrop(c);
+          chargeTop(p, 1);
+          draw(p, 1);
+        }
+      },
+      text: ['Dエネミーか百鬼が必要', '■効果ダメージを与えた時、自身をドロップしゲージ＋1・ドロー1'],
+    },
+    'H-EB03/0024': {
+      callCan: hEnemyReady,
+      when: {onEffectHit: (p, c) => p.used[c.uid] !== G.turnNo},
+      onEffectHit: async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        chargeTop(p, 2);
+      },
+      text: ['Dエネミーか百鬼が必要', '■効果ダメージを与えた時、ゲージ＋2（ターン1回）'],
+    },
+    'H-EB03/0025': {
+      ...hUniq,
+      soulFaceDown: true,
+      when: {onSpellUse: (p, s, x) => x?.d?.type === 'spell'},
+      onSpellUse: async (p, s) => {
+        if (p.deck.length) s.soul.push(p.deck.shift());
+        if (s.soul.length >= 3) {
+          toDrop(s);
+          const t = await pick(p, '破壊する対象', hOpp(p));
+          if (t) await destroy(t);
+        }
+      },
+      text: ['■魔法を使った時、山札の上をソウルへ。3枚で自身をドロップし相手のカードを破壊'],
+    },
+    'H-EB03/0027': {
+      counter: true,
+      can: p => foeAttacking(p),
+      play: async () => {
+        if (G.battle?.atk.length === 1) await hNoAttack();
+      },
+      text: ['対抗 ／ 単独攻撃を無効化'],
+    },
+    'H-EB03/0028': {
+      when: {onAttack: (p, c, a, t) => t && t !== 'fighter'},
+      onAttack: async (p, c, a, t) => {
+        if (t && t !== 'fighter') await destroy(t);
+      },
+      text: ['■モンスターを攻撃した時、その対象を破壊'],
+    },
+    'H-EB03/0029': hEnter('ドロップの小型ダークヒーローか百鬼をコール。自身がいればサイズ0', async (p, c) => {
+      const t = await pick(
+        p,
+        'コールする対象',
+        hFromDrop(p, x => hSmall(x) && hEither('ダークヒーロー')(x)),
+        true,
+      );
+      if (t) await chooseArea(p, t, false, p.drop, {noRespond: true, zeroSource: c.uid});
+    }),
+    'H-EB03/0030': {
+      set: true,
+      privateSoul: true,
+      onFoeBroken: hWinSoul,
+      text: ['■相手モンスターを破壊した時、山札の上をソウルへ。ダークヒーローか百鬼のモンスター5枚で勝利'],
+    },
+    'H-EB03/0031': {
+      ...hBurstDragon,
+      burstKeys: ['onFoeEnter', 'onFoeSpell'],
+      when: {...hBurstDragon.when, ...hBurstDragSpell.when},
+      onFoeSpell: hBurstDragSpell.onFoeSpell,
+    },
+    'H-EB03/0032': {
+      ...hUniq,
+      ...hInterrupt(
+        '相手メインにドロップからサイズ2以下の爆雷をコール',
+        (p, c) => G.phase === 'main' && p.i !== G.turn && p.used[c.uid] !== G.turnNo && hBurstDrop(p).length,
+        async (p, c) => {
+          p.used[c.uid] = G.turnNo;
+          await hCallDrop(p, await pick(p, '爆雷を選ぶ', hBurstDrop(p)));
+        },
+      ),
+    },
+    'H-EB03/0033': {
+      set: true,
+      noDropSmall: true,
+      onSetLeft: hCharge(2),
+      text: ['双方ドロップからサイズ1以下のコール禁止', '■ドロップに置かれた時、ゲージ＋2'],
+    },
+    'H-EB03/0035': {
+      handCounter: {
+        label: 'ゲージ1でコールし相手のアイテムを弱体化',
+        can: p => p.i !== G.turn && p.gauge.length && foe(p).field.item,
+        pay: p => pay(p, {gauge: 1}),
+        run: async (p, c) => {
+          if (p.hand.includes(c)) await chooseArea(p, c, false, p.hand, {noRespond: true});
+          const w = foe(p).field.item;
+          if (w) w.weakenUntil = G.turnNo + 1;
+        },
+      },
+      text: ['■【対抗】【起動】相手ターンにコールし、次の自ターン終了まで相手アイテムの攻防−3000、打撃力−2'],
+    },
+    'H-EB03/0036': {
+      when: {onBurstHit: p => p.gauge.length && hFoeBack(p).length},
+      onBurstHit: hRetaliate,
+      text: ['■爆雷でダメージを与えた時、ゲージ1で相手のアイテムか魔法を破壊'],
+    },
+    'H-EB03/0037': hEnter('ジャンケンの勝者が1枚破壊。ゲージ2でやり直せる', async p => {
+      let won = await janken(p);
+      while (!G.over && p.gauge.length >= 2 && (await hConfirm(p, 'ゲージ2で再勝負？'))) {
+        await pay(p, {gauge: 2});
+        won = await janken(p);
+      }
+      if (G.jankenTie) return;
+      const t = await pick(won ? p : foe(p), '破壊する対象', hAll());
+      if (t) await destroy(t);
+    }),
+    'H-EB03/0038': {
+      ...hBreak(p => opposing(p, 2), true),
+      can: p => G.brokenOwner === p && fieldCards(p).some(hEither('魔術師')) && opposing(p, 2).length,
+      text: ['対抗 ／ 味方が破壊された時、魔術師か百鬼があれば相手のサイズ2以下を破壊'],
+    },
+    'H-EB03/0039': {
+      ...hChoose(
+        p => monsters(p),
+        (t, p, c) => {
+          t.tm.shatter = c.uid;
+        },
+      ),
+      text: ['■味方1体が攻撃した時、相手モンスターのソウルを1枚落として破壊'],
+    },
+    'H-EB03/0040': {set: true, auraAll: (p, t) => (monsters(p).includes(t) ? {kw: ['移動']} : null), text: ['味方モンスターに移動を付与']},
+    'H-EB03/0042': hHit('相手の次のスタート時にアイテムをスタンドさせない', async p => {
+      foe(p).freezeWeapon = true;
+    }),
+    'H-EB03/0043': hIntercept('百鬼'),
+    'H-EB03/0044': {
+      counter: true,
+      can: p => foeAttacking(p),
+      play: async p => {
+        const t = p.deck.shift();
+        if (t) {
+          p.drop.push(t);
+          if (hUnit(t)) {
+            await hNoAttack();
+            heal(p, 2);
+          }
+        }
+      },
+      text: ['対抗 ／ 山札の上を落としモンスターなら攻撃無効化・ライフ＋2'],
+    },
+    'H-EB03/0045': hEnter(
+      'ダメージ1（同名ターン1回）',
+      async p => {
+        p.flame = G.turnNo;
+        await damage(foe(p), 1);
+      },
+      p => p.flame !== G.turnNo,
+    ),
+    'H-EB03/0046': {
+      counter: true,
+      ...hChoose(
+        () => battling().filter(t => hUnit(t) && hEither('ネイキッドドラゴン')(t)),
+        t => {
+          t.bm.pow = (t.bm.pow || 0) + 3000;
+          t.bm.def = (t.bm.def || 0) + 3000;
+          (t.bm.kw ||= []).push('反撃');
+        },
+      ),
+      text: ['対抗 ／ ネイキッドドラゴンか百鬼に戦闘中攻防＋3000・反撃'],
+    },
+    'H-EB03/0047': {
+      set: true,
+      auraAll: (p, t) => (['left', 'right'].includes(areaOf(t)) ? {pow: 1000, def: 1000} : null),
+      onSetLeft: hSearch(t => hUnit(t) && t.d.size === 0).play,
+      text: ['左右の攻防＋1000', '■ドロップに置かれた時、サイズ0を山札から手札へ'],
+    },
+    'H-EB03/0049': {
+      set: true,
+      cost: {soul: {from: 'deckTop', max: 3}},
+      onOwnDestroyed: async (p, s) => {
+        if (!p.sets.includes(s)) return;
+        if (s.soul.length) p.drop.push(s.soul.pop());
+        if (!s.soul.length) {
+          toDrop(s);
+          const t = await pick(p, 'センターにコール', hEnemySources(p), true);
+          if (t && !t.d.noCenter) await call(p, t, 'center', false, p.drop, {noRespond: true});
+        }
+      },
+      text: ['設置時に山札からソウル3', '■味方が破壊された時、ソウルを1枚落とす。空なら自身をドロップし魔王か百鬼のサイズ3を中央にコール'],
+    },
+    'H-EB03/0050': {
+      can: p => monsters(p).filter(hEnemy).length >= 2,
+      declare: p => hConfirm(p, '相手のサイズ2以下を全て破壊？（いいえで場の魔法全て）'),
+      play: async (p, c, small) => {
+        await hClear(small ? opposing(p, 2) : G.p.flatMap(q => q.sets));
+        if (!G.over) await damage(foe(p), 2);
+      },
+      text: ['Dエネミーか百鬼が2体以上で、小型か魔法を全て破壊しダメージ2'],
+    },
+    'H-EB03/0051': {cost: {discard: 2}, text: ['手札2枚を捨ててコール']},
+    'H-EB03/0052': {stackOn: 'ワイダーサカー', stackAlso: '百鬼', text: ['ワイダーサカーか百鬼に重ねてコール']},
+    'H-EB03/0053': {noMoveFoe: true, text: ['相手モンスターの移動と手札への帰還を禁止']},
+    'H-EB03/0054': hBreak(() => G.p.map(p => p.field.item).filter(Boolean), true),
+    'H-EB03/0055': hHit(
+      'ドロップに英雄か百鬼が4種類以上なら相手のアイテムを破壊',
+      async p => {
+        if (foe(p).field.item) await destroy(foe(p).field.item);
+      },
+      p => new Set(p.drop.filter(hEither('英雄')).map(x => x.d.name)).size >= 4,
+    ),
+    'H-EB03/0056': {
+      ...hBurst('onFoeEnter', t => areaOf(t) === 'left', '相手の左への登場'),
+      onDestroyHit: hAutoDamage(1),
+      text: ['■霊撃 ／ 攻撃で破壊した時、ダメージ1', '■爆雷 ／ 相手の左に登場した時、ダメージ1（ターン1回）'],
+    },
+    'H-EB03/0057': {
+      once: true,
+      preCast: async p => {
+        let n = 0;
+        while (!G.over) {
+          const x = await pick(p, '破壊するモンスター', monsters(p), true);
+          if (!x) break;
+          if (await destroy(x)) n++;
+          else break;
+        }
+        return n;
+      },
+      play: async (p, c, n) => {
+        if (n) draw(p, n);
+      },
+      text: ['味方を任意の数破壊し、破壊数だけドロー（ターン1回）'],
+    },
+    'H-EB03/0058': {
+      ...hChoose(
+        p => monsters(foe(p)),
+        (t, p, c) => {
+          t.tm.reward = c.uid;
+        },
+      ),
+      text: ['■選んだ相手モンスターが破壊された時、ドロー1とライフ＋1'],
+    },
+    'H-EB03/0059': {
+      ...hInterrupt(
+        'ゲージ1で攻撃力＋2000',
+        p => p.gauge.length,
+        async (p, c) => hMod(c, 2000),
+        p => pay(p, {gauge: 1}),
+      ),
+      onHit: hCharge(1),
+      text: ['■ダメージを与えた時、ゲージ＋1', '■【対抗】【起動】ゲージ1で攻撃力＋2000'],
+    },
+    'H-EB03/0060': {
+      counter: true,
+      can: p => timing?.kind === 'damage' && timing.phase === 'after' && timing.p === p && timing.dealtBy === foe(p),
+      play: async p => {
+        draw(p, 1);
+        if (monsters(p).some(hEither('ダークヒーロー'))) await damage(foe(p), 1);
+      },
+      text: ['対抗 ／ ダメージを受けた時、ドロー1。ダークヒーローか百鬼がいればダメージ1'],
+    },
+    'H-BT03/0001': {
+      noCenter: true,
+      when: {onPlayerAttack: p => p.gauge.length},
+      onPlayerAttack: async p => {
+        if (await hConfirm(p, 'ゲージ1で1枚引く？')) {
+          await pay(p, {gauge: 1});
+          draw(p, 1);
+        }
+      },
+      text: ['センター不可', '■ファイターが攻撃された時、ゲージ1でドロー1'],
+    },
+    'H-BT03/0002': hUse('レストでドロー1（同名ターン1回）', (p, c) => !c.rest && p.historyTurn !== G.turnNo, hDraw(1), {
+      pay: async (p, c) => {
+        p.historyTurn = G.turnNo;
+        await hRest(p, c);
+      },
+    }),
+    'H-BT03/0003': {stayCost: {discard: 2, gauge: 1}, text: ['場を離れる代わりに手札2枚とゲージ1を払える']},
+    'H-BT03/0004': {
+      ...hInterrupt(
+        '魔術師を捨て、相手1枚に攻防−2000・打撃力−1',
+        p => p.hand.some(x => hAttr(x, '魔術師')) && hOpp(p).length,
+        async p => hMod(await pick(p, '弱体化する対象', hOpp(p)), -2000, -2000, -1),
+        p => hDiscardOne(p, x => hAttr(x, '魔術師')),
+      ),
+      ...hOnceEvent('onSpellUse', '自ターンに魔法を使った時、ドロー1', hDraw(1), (p, c, t) => G.turn === p.i && t?.d?.type === 'spell'),
+    },
+    'H-BT03/0005': {callCan: p => monsters(p).some(hHundred), ...hBurst('onBurstHit', () => true, '爆雷ダメージ')},
+    'H-BT03/0006': {
+      rescueCall: true,
+      callCan: p => p.rescuing === true,
+      ...hEnter('手札を全て捨て、他の味方全てをドロップ。このターン破壊されない', async (p, c) => {
+        await hEmpty(p);
+        for (const x of fieldCards(p)) if (x !== c) toDrop(x);
+        c.tm.indestructible = true;
+      }),
+    },
+    'H-BT03/0007': {cost: hDropSoul(2, 2, hSpell, true), text: ['ドロップの魔法2枚までをソウルへ']},
+    'H-BT03/0008': {
+      when: {onEnter: p => !!p.field.item, onAttack: p => hItems(p).length === 2},
+      onEnter: hSearch(x => x.d.type === 'item' && hAttr(x, '騎士')).play,
+      onAttack: hCharge(1),
+      text: ['■登場した時、装備中なら山札から騎士のアイテムを手札へ', '■攻撃した時、2枚装備中ならゲージ＋1'],
+    },
+    'H-BT03/0009': {noCenter: true, ...hTaken('ゲージ＋1', hCharge(1), undefined, true)},
+    'H-BT03/0010': hInterrupt(
+      '自ターンに自身をドロップしてゲージ＋1',
+      p => G.turn === p.i,
+      hCharge(1),
+      async (p, c) => toDrop(c),
+    ),
+    'H-BT03/0011': {
+      cost: {gauge: 1, damage: 1},
+      reduceNonAttack: true,
+      ...hCond('攻撃以外のダメージを1軽減。ドラムがいれば攻撃力＋3000・貫通', p => monsters(p).some(x => hNamed(x, 'ドラム')), {
+        pow: 3000,
+        kw: ['貫通'],
+      }),
+    },
+    'H-BT03/0012': hInterrupt(
+      '72柱を捨てて小型かアイテムを手札へ',
+      p => p.hand.some(x => hAttr(x, '72柱')),
+      async p => {
+        const t = await pick(
+          p,
+          '手札へ戻す',
+          hAll().filter(x => hSmall(x) || hItems(G.p[x.owner]).includes(x)),
+        );
+        if (t) await leave(t, () => toZone(t, G.p[t.owner].hand));
+      },
+      p => hDiscardOne(p, x => hAttr(x, '72柱')),
+    ),
+    'H-BT03/0013': {
+      sizeDown: (p, c) => (monsters(p).some(x => x !== c && x.d.size === 3) ? 1 : 0),
+      ...hUse(
+        'ライフ2で72柱を回収（ターン1回）',
+        (p, c) => p.life > 2 && p.used[c.uid] !== G.turnNo && p.drop.some(x => hAttr(x, '72柱')),
+        async p => hDropGet(p, x => hAttr(x, '72柱'), false),
+        {
+          pay: async (p, c) => {
+            p.used[c.uid] = G.turnNo;
+            payLife(p, 2);
+          },
+        },
+      ),
+    },
+    'H-BT03/0014': {
+      dropAct: {
+        label: 'ゲージ1でドロップからコール',
+        can: p => p.gauge.length && p.scratch !== G.turnNo,
+        pay: async p => {
+          p.scratch = G.turnNo;
+          await pay(p, {gauge: 1});
+        },
+        run: hCallDrop,
+      },
+      text: ['■【起動】ゲージ1でドロップからコール（同名ターン1回）'],
+    },
+    'H-BT03/0015': {
+      once: true,
+      play: async p => {
+        chargeTop(p, 2);
+        if (!p.hand.length) draw(p, 2);
+      },
+      text: ['ゲージ＋2。手札0ならドロー2（ターン1回）'],
+    },
+    'H-BT03/0016': {
+      cost: {soul: {from: 'hand', max: 2, filter: hSpell}},
+      blockSpells: true,
+      ...hInterrupt(
+        'ゲージ1と魔法1枚で相手の魔法を無効化。自分は魔法使用不可',
+        p => hSpellFoe(p) && p.gauge.length && p.hand.some(hSpell),
+        async () => {
+          if (G.resp) G.resp.nullified = true;
+        },
+        async p => {
+          await pay(p, {gauge: 1});
+          await hDiscardOne(p, hSpell);
+        },
+      ),
+    },
+    'H-BT03/0017': {redirectAttack: true, ...hDestroyOnEnter(p => monsters(foe(p)))},
+    'H-BT03/0018': {
+      callCan: hRager,
+      dropAct: {
+        label: 'ゲージ2で手札に戻す',
+        can: p => hRager(p) && p.gauge.length >= 2 && p.brother !== G.turnNo,
+        pay: async p => {
+          p.brother = G.turnNo;
+          await pay(p, {gauge: 2});
+        },
+        run: async (p, c) => addFromDrop(p, [c]),
+      },
+      ...hUse(
+        'ゲージ1で他の怒羅魂頭に攻撃力＋5000・貫通',
+        (p, c) => p.gauge.length && hWith(p, c, hRage),
+        async (p, c, t) => hMod(t, 5000, 0, 0, '貫通'),
+        {
+          declare: (p, c) =>
+            pick(
+              p,
+              '強化する対象',
+              fieldCards(p).filter(x => x !== c && hRage(x)),
+            ),
+          pay: hFee(1),
+        },
+      ),
+    },
+    'H-BT03/0019': {dualSpear: true, ...hCond('猛虎の槍と同時装備でき、揃えば攻撃力＋4000', p => hItems(p).some(hSpear), {pow: 4000})},
+    'H-BT03/0020': {
+      declare: p => hPickN(p, '破壊する対象', hOpp(p), p.drop.filter(t => t.d.burstKeys).length),
+      play: hMultiKill,
+      text: ['ドロップの爆雷枚数まで相手のカードを破壊し、破壊数分ダメージ'],
+    },
+    'H-BT03/0021': {cost: {gaugeAllies: '竜騎士', count: 2}, ...hDestroyOnEnter(hOpp, p => hVariety(p.drop, x => hAttr(x, '竜騎士')) >= 3)},
+    'H-BT03/0022': {
+      noCenter: true,
+      payReduce: true,
+      ...hCond('他の五角がいれば貫通。ゲージ1でダメージを1軽減', (p, c) => monsters(p).some(x => x !== c && hFive(x)), {kw: ['貫通']}),
+    },
+    'H-BT03/0023': {
+      aura: (p, c) => (hWith(p, c, hIsThunder) ? {kw: ['移動']} : null),
+      when: {onMoved: p => p.i !== G.turn},
+      onMoved: hDraw(1),
+      text: ['他の迅雷騎士団がいれば移動', '■相手ターンに移動した時、ドロー1'],
+    },
+    'H-BT03/0024': {
+      once: true,
+      can: p => p.life <= 5,
+      play: async p => {
+        await hEmpty(p);
+        chargeTop(p, 2);
+        draw(p, 2);
+      },
+      text: ['ライフ5以下で手札を捨てゲージ＋2・ドロー2（ターン1回）'],
+    },
+    'H-BT03/0025': {
+      counter: true,
+      can: p => hWasHit(p) && hFivePool(p).length,
+      declare: p => pick(p, 'コールする五角', hFivePool(p)),
+      play: hReviveFive,
+      text: ['対抗 ／ ダメージを受けた時、ドロップの小型五角を左右にコール'],
+    },
+    'H-BT03/0026': {
+      can: p =>
+        !!p.field.item && !p.field.center && !foe(p).field.center && monsters(p).some(x => isBuddyMonster(p, x) || hNamed(x, 'ドラム')),
+      declare: async p => [await pick(p, 'モンスターを選ぶ', monsters(p)), await pick(p, 'アイテムを選ぶ', hItems(p))],
+      play: async (p, c, ts) => {
+        if (ts?.every(t => t && areaOf(t)))
+          await damage(
+            foe(p),
+            ts.reduce((n, t) => n + val(t, 'crit'), 0),
+            true,
+          );
+      },
+      text: ['両中央が空でバディかドラムとアイテムがあれば、モンスターとアイテムの打撃力合計で軽減不能ダメージ'],
+    },
+    'H-BT03/0027': {
+      cost: hDropSoul(2, 2, x => hAttr(x, '魔術師'), true),
+      ...hUse(
+        'レストでダメージ1、ソウル2枚以上なら2',
+        (p, c) => !c.rest && p.ball !== G.turnNo,
+        async (p, c) => damage(foe(p), c.soul.length >= 2 ? 2 : 1),
+        {
+          pay: async (p, c) => {
+            p.ball = G.turnNo;
+            await hRest(p, c);
+          },
+        },
+      ),
+    },
+    'H-BT03/0029': {
+      can: p => hVariety(p.drop, x => hAttr(x, '魔術師')) >= 7,
+      preCast: hEmpty,
+      play: async p => {
+        await hDropGet(p, () => true, false);
+        p.deck.push(...p.drop.splice(0));
+        shuffle(p.deck);
+        p.life = 10;
+      },
+      text: ['魔術師7種以上。手札を捨てドロップ1枚を回収し、残りを山札へ。ライフ10'],
+    },
+    'H-BT03/0030': {
+      once: true,
+      can: p => monsters(p).filter(hMon('72柱')).length >= 2,
+      play: hCharge(3),
+      text: ['72柱が2体以上でゲージ＋3（ターン1回）'],
+    },
+    'H-BT03/0031': {
+      acts: (p, c) => [
+        ...(!c.rest ? [{label: 'レストしてダメージ1', pay: hRest, value: hAutoDamage(1)}] : []),
+        ...(p.gauge.length && p.drop.some(x => hNamed(x, '大魔法'))
+          ? [
+              {
+                label: 'ゲージ1と自身の破壊で大魔法を回収',
+                pay: async () => {
+                  await pay(p, {gauge: 1});
+                  return destroy(c);
+                },
+                value: async () => hDropGet(p, x => hNamed(x, '大魔法'), false),
+              },
+            ]
+          : []),
+      ],
+      text: ['■【起動】レストしてダメージ1、またはゲージ1と自身の破壊で大魔法を回収'],
+    },
+    'H-BT03/0032': {
+      can: p => monsters(p).some(hMon('72柱')),
+      play: async p => damage(foe(p), 1 + hCount(p, '72柱')),
+      text: ['72柱のモンスターがいれば場の72柱の枚数＋1ダメージ'],
+    },
+    'H-BT03/0033': {
+      redirectAttack: true,
+      auraAll: (p, t, c) => (c !== t && hRage(t) ? {crit: 1} : null),
+      text: ['攻撃を引き受け、他の怒羅魂頭の打撃力＋1'],
+    },
+    'H-BT03/0034': {
+      effectImmune: true,
+      noHandReturn: true,
+      onDestroyedAny: async p => {
+        for (const n of [1, 2]) await hDropGet(p, x => hAncient(x) && x.d.size === n);
+      },
+      text: ['効果破壊・手札戻し不可', '■破壊された時、エンシェントのサイズ1と2を各1枚まで回収'],
+    },
+    'H-BT03/0037': {
+      ...hChoose(
+        p => monsters(p),
+        (t, p, c) => {
+          c.movedToSoul = true;
+          t.soul.push(c);
+        },
+      ),
+      soulAura: (p, t) => (hUnit(t) ? {pow: 1000, def: 1000} : null),
+      text: ['味方のソウルに入り攻防＋1000'],
+    },
+    'H-BT03/0038': {
+      play: async p => {
+        for (const t of await hPickN(p, 'ドロップに置く', p.deck.filter(hAncient), 2)) hMove(p.deck, p.drop, t);
+        shuffle(p.deck);
+        chargeTop(p, 1);
+      },
+      text: ['山札のエンシェントモンスター2枚までを落としゲージ＋1'],
+    },
+    'H-BT03/0039': {cost: hDropSoul(2, 1, x => hAttr(x, '騎士')), text: ['ドロップの騎士をソウルへ']},
+    'H-BT03/0040': {onEnter: hKillSmall, onDestroyedAny: hKillSmall, text: ['■登場した時か破壊された時、相手のサイズ1以下を破壊']},
+    'H-BT03/0041': {
+      callCan: p => hHasItem(p, '冒険者'),
+      aura: p => ({crit: hVariety(p.drop, hMon('冒険者'))}),
+      text: ['冒険者を装備中にコール可能。ドロップの冒険者モンスターの種類分、打撃力増加'],
+    },
+    'H-BT03/0042': hEnter(
+      '装備中にサイズ1以下を破壊。2枚装備ならさらにサイズ2以下を破壊',
+      async p => {
+        await hKillSmall(p);
+        if (hItems(p).length === 2) await hKillOne(p, opposing(p, 2));
+      },
+      p => !!p.field.item,
+    ),
+    'H-BT03/0043': {
+      when: {onAttack: (p, c, atk) => atk.some(x => x !== c && hAttr(x, '冒険者'))},
+      onAttack: async (p, c) => {
+        chargeTop(p, 1);
+        if (hHasItem(p, '冒険者')) hMod(c, 0, 0, 1, '貫通');
+      },
+      text: ['■冒険者と連携攻撃した時、ゲージ＋1。冒険者装備なら打撃力＋1・貫通'],
+    },
+    'H-BT03/0044': {
+      callCan: p => monsters(p).some(hMaster),
+      when: {onAttack: (p, c, a, t) => t && t === foe(p).field.center},
+      onAttack: async (p, c, a, t) => {
+        if (t && t !== 'fighter') await destroy(t);
+      },
+      text: ['魔王がいればコール可能', '■センターを攻撃した時、その対象を破壊'],
+    },
+    'H-BT03/0045': hCond('閃虎の槍と同時装備で打撃力＋1', p => hItems(p).some(x => x.d.dualSpear), {crit: 1}),
+    'H-BT03/0046': {
+      can: p => hCount(p, '冒険者') >= 2 && !p.field.center,
+      play: async p => {
+        const allies = fieldCards(p).filter(t => hAttr(t, '冒険者'));
+        for (const t of allies) t.rest = false;
+        const team = allies.filter(t => !p.sets.includes(t));
+        if (team.length) await attack(team, await chooseTarget(p));
+      },
+      text: ['中央が空で冒険者2枚以上なら全てスタンドして総攻撃'],
+    },
+    'H-BT03/0047': {
+      set: true,
+      soulFaceDown: true,
+      when: {onTeamAttack: (p, s, a) => a.some(hMaster), onAttackEnd: (p, s) => s.soul.length >= 5},
+      onTeamAttack: hTopSoul,
+      onAttackEnd: async (p, c) => {
+        await hClear(hOpp(p));
+        foe(p).life = 1;
+        await destroy(c);
+      },
+      text: ['■魔王が攻撃した時、ソウル＋1', '■アタックフェイズ終了時に5枚以上なら相手の場全体を破壊し相手ライフ1。自身を破壊'],
+    },
+    'H-BT03/0048': hEnter(
+      '他に味方がいなければドロップの小型五角をコール',
+      async p =>
+        hCallDrop(
+          p,
+          await pick(
+            p,
+            'コールする五角',
+            hFivePool(p).filter(x => x.d.size <= 1),
+            true,
+          ),
+        ),
+      (p, c) => !monsters(p).some(t => t !== c),
+    ),
+    'H-BT03/0049': hCond('他の五角があれば打撃力＋1', (p, c) => hWith(p, c, hFive), {crit: 1}),
+    'H-BT03/0050': hCond('元の攻撃力4000の仲間がいれば打撃力＋1', (p, c) => monsters(p).some(t => t !== c && t.d.pow === 4000), {crit: 1}),
+    'H-BT03/0051': hOnceEvent(
+      'onTeamMove',
+      '迅雷騎士団が移動した時、相手のソウルを1枚落とす',
+      async p => {
+        const x = await pick(
+          p,
+          'ソウルを減らす対象',
+          hOpp(p).filter(t => t.soul.length),
+        );
+        if (x) {
+          const t = x.d.soulFaceDown ? x.soul.at(-1) : await pick(p, '落とすソウル', x.soul);
+          hMove(x.soul, foe(p).drop, t);
+        }
+      },
+      (p, c, t) => hIsThunder(t),
+    ),
+    'H-BT03/0052': hTaken('ゲージ1で相手のサイズ1以下を破壊', async p => hPayKill(p, opposing(p, 1))),
+    'H-BT03/0053': {
+      play: async p => {
+        draw(p, 1);
+        p.blockLinkReply = G.turnNo;
+      },
+      text: ['ドロー1。このターンのモンスターへの連携攻撃中は相手の対抗禁止'],
+    },
+    'H-BT03/0054': {
+      counter: true,
+      notNullified: true,
+      can: p => foeAttacking(p) && !p.field.center,
+      play: async p => {
+        await hNoAttack();
+        await damage(p, 1);
+      },
+      text: ['対抗 ／ 中央が空なら攻撃無効化、自分にダメージ1。無効化されない'],
+    },
+    'H-BT03/0055': {...hUniq, ...hOnceEvent('onKnightRest', 'メインに竜騎士がレストした時、ライフ＋1', hHeal(1))},
+    'H-BT03/0056': {cutThree: true, text: ['3以上のダメージを1軽減']},
+    'H-BT03/0058': {
+      when: {onDiscard: p => p.life > 1},
+      onDiscard: async p => {
+        if (await hConfirm(p, 'ライフ1でゲージ＋2？')) {
+          payLife(p, 1);
+          chargeTop(p, 2);
+        }
+      },
+      text: ['■捨てられた時、ライフ1でゲージ＋2'],
+    },
+    'H-BT03/0059': {...hRecover(hUnit), once: true, text: ['ドロップのモンスター1枚を手札へ（ターン1回）']},
+    'H-BT03/0060': hShield(p => monsters(p).some(x => x === G.battle.target && sizeOf(x) >= 2)),
+    'H-BT03/0061': {
+      ...hUniq,
+      onFoeAttackStart: {declare: p => pick(p, '攻撃を引き受ける魔術師', monsters(p).filter(hMon('魔術師'))), run: hRedirectSet},
+      text: ['■相手のアタックフェイズ開始時に魔術師1体を選び攻撃を引き受けさせる'],
+    },
+    'H-BT03/0062': {
+      ...hInterrupt(
+        '手札1枚で攻撃力か防御力＋4000',
+        p => p.hand.length > 0,
+        async (p, c) => {
+          if (await hConfirm(p, '攻撃力を上げる？（いいえで防御力）')) hMod(c, 4000);
+          else hMod(c, 0, 4000);
+        },
+        p => hDiscard(p, 1),
+      ),
+      onDestroyHit: hB3Double,
+    },
+    'H-BT03/0063': hHandAction(
+      '自身を捨てライフ1で味方のライフリンク無効',
+      p => size3(p) && p.life > 1,
+      async p => {
+        for (const t of fieldCards(p)) t.tm.noLink = true;
+      },
+      async (p, c) => {
+        await discardHand(p, c);
+        payLife(p, 1);
+      },
+    ),
+    'H-BT03/0064': {onBurstHit: hKillSmall, text: ['■爆雷でダメージを与えた時、相手のサイズ1以下を破壊']},
+    'H-BT03/0065': {callCan: p => hCount(p, 'ネイキッドドラゴン') > 0, text: ['ネイキッドドラゴンがいればコールできる']},
+    'H-BT03/0067': {
+      counter: true,
+      can: p => foeAttacking(p),
+      play: async () => {
+        if (G.battle?.atk.length === 1) await hNoAttack();
+      },
+      text: ['対抗 ／ 単独攻撃を無効化'],
+    },
+    'H-BT03/0068': {counter: true, play: hHeal(2), text: ['対抗 ／ ライフ＋2']},
+    'H-BT03/0069': {notNullified: true, centerBigAttack: true, text: ['単独攻撃は無効化されない。中央がサイズ3でも攻撃可能']},
+    'H-BT03/0070': {discountDungeon: true, text: ['攻撃フェイズ中、ダンジョンワールドの魔法コストをゲージ2軽減']},
+    'H-BT03/0072': hCond('騎士の装備中に攻撃力＋3000', p => hHasItem(p, '騎士'), {pow: 3000}),
+    'H-BT03/0073': {
+      when: {onFoeEnter: p => p.life > 2},
+      onFoeEnter: async (p, c, t) => {
+        if (t && areaOf(t) && (await hConfirm(p, 'ライフ2で相手をレスト？'))) {
+          payLife(p, 2);
+          t.rest = true;
+        }
+      },
+      text: ['■相手モンスターが登場した時、ライフ2でレスト'],
+    },
+    'H-BT03/0074': hEnter('ライフ2で山札のミッションを手札へ', async p => {
+      if (p.life > 2 && (await hConfirm(p, 'ライフ2を払う？'))) {
+        payLife(p, 2);
+        await searchDeck(p, t => hNamed(t, 'ミッション'), 'ミッションを選ぶ', true);
+      }
+    }),
+    'H-BT03/0075': {
+      ...hUniq,
+      soulFaceDown: true,
+      when: {onTeamAttack: (p, c, a) => a.some(t => hItems(p).includes(t))},
+      onTeamAttack: hTopSoul,
+      ...hUse(
+        'アイテム攻撃でソウル＋1。4枚以上なら自身を捨てアイテムに2回攻撃',
+        (p, c) => c.soul.length >= 4 && !!p.field.item,
+        async (p, c, t) => hMod(t, 0, 0, 0, '2回攻撃'),
+        {declare: p => pick(p, 'アイテムを選ぶ', hItems(p)), pay: async (p, c) => toDrop(c)},
+      ),
+    },
+    'H-BT03/0076': {
+      onlyWarMachines: true,
+      ...hUse(
+        '手札1枚を捨てて貫通',
+        p => p.hand.length,
+        async (p, c) => hMod(c, 0, 0, 0, '貫通'),
+        {pay: p => hDiscard(p, 1)},
+      ),
+    },
+    'H-BT03/0077': {
+      ...hChoose(
+        p => hItems(foe(p)),
+        t => {
+          t.rest = true;
+        },
+      ),
+      counter: true,
+      text: ['対抗 ／ 相手のアイテムをレスト'],
+    },
+    'H-BT03/0078': hOnKill('2回攻撃を得る', hB3Double),
+    'H-BT03/0079': {cost: hDropSoul(2, 1, hFiveMon), ...hTaken('相手にダメージ1', hAutoDamage(1), undefined, true)},
+    'H-BT03/0080': {fistUnblocked: true, text: ['拳の単独攻撃は無効化されない']},
+    'H-BT03/0081': hHit('装備中ならゲージ＋1', hCharge(1), p => !!p.field.item),
+    'H-BT03/0082': {
+      noCenter: true,
+      ...hTaken('ゲージ1枚を手札へ', async p => hMove(p.gauge, p.hand, await pick(p, '手札に戻すゲージ', p.gauge, true)), undefined, true),
+    },
+    'H-BT03/0083': hTaken('ゲージ1で相手アイテムを破壊', hPayEquip),
+    'H-BT03/0084': hEnter('竜騎士を1枚スタンド', async p => {
+      const t = await pick(
+        p,
+        'スタンドする竜騎士',
+        fieldCards(p).filter(x => hAttr(x, '竜騎士')),
+      );
+      if (t) t.rest = false;
+    }),
+    'H-BT03/0085': {
+      noCenter: true,
+      onDestroyedAny: async p => {
+        chargeTop(p, 1);
+        heal(p, 1);
+      },
+      ...hTaken(
+        '空のセンターに移動できる。破壊された時ゲージとライフ＋1',
+        async (p, c) => {
+          if (areaOf(c) && !p.field.center && (await hConfirm(p, 'センターへ移動？'))) {
+            p.field[areaOf(c)] = null;
+            p.field.center = c;
+          }
+        },
+        p => !p.field.center,
+      ),
+    },
+    'H-BT03/0086': hEnter(
+      '他に竜騎士がいればレストでゲージ＋2',
+      async (p, c) => {
+        p.sailTurn = G.turnNo;
+        if (await hConfirm(p, 'レストしてゲージ＋2？')) {
+          await hRest(p, c);
+          chargeTop(p, 2);
+        }
+      },
+      (p, c) => p.sailTurn !== G.turnNo && hWith(p, c, x => hAttr(x, '竜騎士')),
+    ),
+    'H-BT03/0087': {
+      counter: true,
+      can: hFoeTarget,
+      play: async p => {
+        if (G.battle) G.battle.target = 'fighter';
+        draw(p, 1);
+      },
+      text: ['対抗 ／ モンスターへの攻撃を自分に向けドロー1'],
+    },
+    'H-BT03/0088': {
+      counter: true,
+      can: p => hFoeTarget(p) && ['left', 'right'].includes(areaOf(G.battle.target)),
+      declare: () => G.battle?.target,
+      play: async (p, c, t) => {
+        if (!t?.bm) return;
+        t.bm.pow = (t.bm.pow || 0) + 5000;
+        t.bm.def = (t.bm.def || 0) + 5000;
+        (t.bm.kw ||= []).push('反撃');
+      },
+      text: ['対抗 ／ 攻撃された左右の味方に戦闘中攻防＋5000・反撃'],
+    },
+    'H-BT03/0089': {
+      cost: {damage: 1},
+      counter: true,
+      ...hChoose(
+        p => monsters(p).filter(hFive),
+        t => {
+          t.tm.stay = {};
+        },
+      ),
+      text: ['対抗 ／ 自分にダメージ1で五角1体を次の破壊から守る'],
+    },
+    'H-BT03/0090': {
+      can: p => fieldCards(p).filter(hFive).length >= 2,
+      play: async p => {
+        chargeTop(p, 1);
+        heal(p, 2);
+      },
+      text: ['五角が2枚以上ならゲージ＋1・ライフ＋2'],
+    },
+    'H-BT03/0091': {
+      once: true,
+      counter: true,
+      declare: async p => {
+        const labels = ['ライフ＋1', 'ゲージ＋1', '装備の攻撃力＋1000', '自分にダメージ1'];
+        const options = labels
+          .map((label, value) => ({label, value}))
+          .filter(t => (t.value >= 2 || (G.turn === p.i && G.phase === 'main' && !G.resp && !G.battle)) && (t.value !== 2 || p.field.item));
+        const mode = await ask(p, '効果を選ぶ', options);
+        return mode === 2 ? await pick(p, '装備を選ぶ', hItems(p)) : mode;
+      },
+      play: async (p, c, t) => {
+        if (t === 0) heal(p, 1);
+        else if (t === 1) chargeTop(p, 1);
+        else if (t === 3) await damage(p, 1);
+        else hMod(t, 1000);
+      },
+      text: ['ライフ＋1かゲージ＋1。対抗でも使える効果は装備の攻撃力＋1000か自分にダメージ1（ターン1回）'],
+    },
+    'H-BT03/0092': {set: true, ...hOnceEvent('onKnightBack', '竜騎士が手札に戻った時、ゲージ＋1', hCharge(1))},
+    'H-BT03/0093': {cost: {gauge: 1, discard: 1}, centerAttackOnly: true, text: ['手札1枚を捨てて装備。左右への攻撃不可']},
+    'H-BT03/0094': hInterrupt(
+      'ゲージ5で他の全モンスターとアイテムを破壊',
+      p => p.gauge.length >= 5,
+      async (p, c) => hClear(hAll().filter(x => x !== c && areaOf(x) !== 'set')),
+      hFee(5),
+    ),
+    'H-BT03/0095': hEnter(
+      '両者は手札1枚を捨てるかダメージ2',
+      async p => {
+        p.fightTurn = G.turnNo;
+        for (const q of [p, foe(p)]) if (!G.over && !(await hDiscard(q, 1, () => true, true))) await damage(q, 2);
+      },
+      p => p.fightTurn !== G.turnNo,
+    ),
+    'H-BT03/0096': hInterrupt(
+      '自身とゲージ1で攻撃無効化',
+      p => foeAttacking(p) && p.gauge.length,
+      hNoAttack,
+      async (p, c) => {
+        toDrop(c);
+        await pay(p, {gauge: 1});
+      },
+    ),
+    'H-BT03/0098': {
+      play: async p => {
+        for (const t of opposing(p, 2)) await leave(t, () => toZone(t, foe(p).hand));
+      },
+      text: ['相手のサイズ2以下を全て手札に戻す'],
+    },
+    'H-BT03/0099': openShield,
+    'H-BT03/0100': {
+      counter: true,
+      play: async p =>
+        hOpp(p)
+          .filter(x => areaOf(x) !== 'set')
+          .forEach(x => hMod(x, -2000)),
+      text: ['対抗 ／ 相手のモンスターとアイテムの攻撃力−2000'],
+    },
+    'H-BT03/0102': hBigHand('サイズ3がいれば捨てて次のダメージを2軽減', async p => {
+      p.damageCut = {n: 2};
+    }),
+    'H-BT03/0103': hEnter(
+      'ネイキッドドラゴンか百鬼が他に2枚以上ならゲージ1で相手アイテム破壊',
+      hPayEquip,
+      (p, c) => fieldCards(p).filter(t => t !== c && hEither('ネイキッドドラゴン')(t)).length >= 2,
+    ),
+    'H-BT03/0106': hCond('他の怒羅魂頭があれば打撃力＋1', (p, c) => hWith(p, c, hRage), {crit: 1}),
+    'H-BT03/0107': hInterrupt(
+      '自身をドロップしサイズ3の怒羅魂頭に攻防＋1000',
+      hRager,
+      async p => hMod(await pick(p, '強化する対象', monsters(p).filter(hBigRage)), 1000, 1000),
+      async (p, c) => toDrop(c),
+    ),
+    'H-BT03/0108': {
+      cost: {discard: 1, gauge: 3},
+      once: true,
+      can: p => p.life <= 6,
+      play: async p => hRestoreSize(p, () => true),
+      text: ['ライフ6以下なら手札1枚を捨てドロップから各サイズ1枚まで回収（ターン1回）'],
+    },
+    'H-BT03/0109': {
+      counter: true,
+      can: p => p.life >= 5 && p.hand.some(hBigRage),
+      preCast: async p => {
+        p.life = 4;
+      },
+      play: async p => {
+        const t = await pick(
+          p,
+          'サイズ3の怒羅魂頭',
+          p.hand.filter(x => hBigRage(x) && canPay(p, costOf(p, x), x)),
+        );
+        if (t) await chooseArea(p, t, false, p.hand, {noRespond: true});
+      },
+      text: ['対抗 ／ ライフ5以上から4にしてサイズ3の怒羅魂頭をコール'],
+    },
+    'H-BT03/0110': {set: true, banCenter: true, text: ['双方のセンターへのコール禁止']},
+    'H-BT03/0111': {
+      reduceNaked: true,
+      auraAll: (p, t) => (hMon('ネイキッドドラゴン')(t) ? {pow: 1000, def: 1000} : null),
+      text: ['ネイキッドドラゴンの攻防＋1000、ライフリンクを1軽減'],
+    },
+    'H-BT03/0112': {
+      can: p => p.life <= 5,
+      play: async p => {
+        await hEmpty(p);
+        if (foe(p).field.center) await destroy(foe(p).field.center);
+        if (!G.over) await damage(foe(p), 3);
+      },
+      text: ['ライフ5以下なら手札を全て捨て、相手の中央を破壊しダメージ3'],
+    },
+    'H-BT03/0115': hHit('自身をドロップしてジャンケン、敗者にダメージ2', async (p, c) => {
+      if (!areaOf(c)) return;
+      toDrop(c);
+      const won = await janken(p);
+      if (!G.jankenTie) await damage(won ? foe(p) : p, 2);
+    }),
+    'H-BT03/0118': {
+      burstKeys: ['onFoeEquip', 'onFoeSpell'],
+      when: {onFoeEquip: hMineA.when, onFoeSpell: hMineB.when},
+      onFoeEquip: hMineA.run,
+      onFoeSpell: hMineB.run,
+      text: ['■爆雷 ／ 相手が装備した時と設置魔法使用時に各ダメージ1（各ターン1回）'],
+    },
+    'H-BT03/0119': hBreak(hOpp),
+    'H-BT03/0120': {
+      counter: true,
+      once: true,
+      ...hChoose(
+        p => fieldCards(p).filter(hMaster),
+        t => {
+          t.rest = false;
+        },
+      ),
+      can: p => timing?.phase === 'after' && timing.p === foe(p) && timing.master && fieldCards(p).some(hMaster),
+      text: ['対抗 ／ 魔王がダメージを与えた時、魔王をスタンド（ターン1回）'],
+    },
+    'H-BT03/0121': hHandAction(
+      '自身とゲージ1で相手アイテムの攻防−2000・打撃力−2',
+      p => p.gauge.length && !!foe(p).field.item,
+      async p => hMod(foe(p).field.item, -2000, -2000, -2),
+      async (p, c) => {
+        await discardHand(p, c);
+        await pay(p, {gauge: 1});
+      },
+    ),
+    'H-BT03/0122': {
+      set: true,
+      auraAll: (p, c) => (isBuddyMonster(p, c) ? {pow: 1000, def: 1000} : null),
+      text: ['バディモンスターの攻防＋1000'],
+    },
+    'H-BT03/0123': {
+      noCenter: true,
+      ...hTaken(
+        'ライフ6以下なら相手モンスターを破壊',
+        async p => hKillOne(p, monsters(foe(p))),
+        p => p.life <= 6 && monsters(foe(p)).length,
+      ),
+    },
+    'H-BT03/0126': {
+      callCan: p => hFive(p.buddy),
+      ...hEnter(
+        'ライフ6以下で五角竜王 ドラムを山札から手札に加えると自分にダメージ1',
+        async p => {
+          const n = p.hand.length;
+          await searchDeck(p, t => t.d.name === '五角竜王 ドラム', 'ドラムを探す', true);
+          if (p.hand.length > n) await damage(p, 1);
+        },
+        p => p.life <= 6,
+      ),
+    },
+    'H-SS01/0001': {
+      aura: p => {
+        const n = hVariety(p.drop, hFive);
+        return {kw: n >= 5 ? ['2回攻撃', '貫通'] : n >= 3 ? ['2回攻撃'] : [], crit: n >= 4 ? 1 : 0};
+      },
+      text: ['ドロップの五角が3種で2回攻撃、4種で打撃力＋1、5種で貫通'],
+    },
+    'H-SS01/0003': {
+      noCenter: true,
+      cost: hDropSoul(3, 2, hFiveMon),
+      ...hUse(
+        'ソウル1枚でサイズ2以下を破壊',
+        (p, c) => c.soul.length && opposing(p, 2).length,
+        async (p, c, t) => {
+          if (t && areaOf(t)) await destroy(t);
+        },
+        {declare: p => pick(p, '破壊する対象', opposing(p, 2)), pay: hCostSoul},
+      ),
+    },
+    'H-SS01/0004': {
+      when: {onPlayerAttack: p => p.life > 1},
+      onPlayerAttack: async (p, c) => {
+        if (G.battle && areaOf(c) && (await hConfirm(p, 'ライフ1で攻撃を引き受ける？'))) {
+          payLife(p, 1);
+          G.battle.target = c;
+        }
+      },
+      text: ['■ファイターが攻撃された時、ライフ1で自身へ対象変更'],
+    },
+    'H-SS01/0005': hUse(
+      'ゲージ＋2と自身にダメージ2（同名ターン1回）',
+      p => p.lightning !== G.turnNo,
+      async p => {
+        p.lightning = G.turnNo;
+        chargeTop(p, 2);
+        await damage(p, 2);
+      },
+    ),
+    'H-SS01/0006': hInterrupt(
+      '自分にダメージ1で打撃力＋1か攻撃力＋3000',
+      (p, c) => G.turn === p.i && p.used[c.uid] !== G.turnNo,
+      async (p, c) => {
+        if (await hConfirm(p, '打撃力を上げる？（いいえで攻撃力）')) hMod(c, 0, 0, 1);
+        else hMod(c, 3000);
+      },
+      async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        await damage(p, 1);
+      },
+    ),
+    'H-SS01/0007': {
+      noCenter: true,
+      ...hOnceEvent('onTeamAttack', '五角が攻撃した時、ライフ＋1', hHeal(1), (p, c, a) => a.some(hFive)),
+      aura: (p, c) => (monsters(p).some(t => t.d.name !== c.d.name && hFive(t)) ? {crit: 1} : null),
+    },
+    'H-SS01/0008': hHandAction(
+      'ダメージを受けた時、ゲージ1で中央にコールしてライフ＋1',
+      p => hWasHit(p) && p.gauge.length,
+      async (p, c) => {
+        if (p.hand.includes(c)) {
+          await call(p, c, 'center', false, p.hand, {noRespond: true});
+          heal(p, 1);
+        }
+      },
+      hFee(1),
+    ),
+    'H-SS01/0009': {
+      cost: {gauge: 1, damage: 1},
+      counter: true,
+      ...hChoose(
+        p => [...opposing(p, 2), ...hItems(foe(p))],
+        t => {
+          t.rest = true;
+        },
+      ),
+      text: ['対抗 ／ 自分にダメージ1。相手の小型かアイテムをレスト'],
+    },
+    'H-SS01/0014': {
+      can: p => hVariety(p.drop, t => hAttr(t, '武装騎竜')) >= 5,
+      play: hHeal(4),
+      text: ['ドロップの武装騎竜5種類以上でライフ＋4'],
+    },
+    'H-SS01/0017': {auraAll: (p, t) => (hAttr(t, '武装騎竜') ? {pow: 1000, def: 1000} : null), text: ['武装騎竜の攻防＋1000']},
+    'H-SS01/0020': {
+      counter: true,
+      can: p => foeAttacking(p) && G.battle.target === 'fighter' && !!p.field.item,
+      play: async p => {
+        await hNoAttack();
+        await damage(foe(p), 2);
+      },
+      text: ['対抗 ／ 装備中にファイターへの攻撃を無効化しダメージ2'],
+    },
+    'H-SS01/0022': hInterrupt(
+      '怒羅魂頭のモンスターを捨てターン中その能力を得る',
+      (p, c) => p.used[c.uid] !== G.turnNo && p.hand.some(hMon('怒羅魂頭')),
+      hCopyRage,
+    ),
+    'H-SS01/0026': {redirectAttack: true, notNullified: true, text: ['攻撃を引き受け、単独攻撃は無効化されない']},
+    'H-SS01/0027': {
+      handAct: {
+        label: 'ゲージ1でサイズ3のソウルへ',
+        can: p => hRager(p) && p.gauge.length,
+        declare: p =>
+          pick(
+            p,
+            'ソウルに入れる先',
+            monsters(p).filter(x => sizeOf(x) === 3),
+          ),
+        pay: hFee(1),
+        run: async (p, c, t) => {
+          if (t && areaOf(t)) hMove(p.hand, t.soul, c);
+        },
+      },
+      when: {onSoulAttack: (p, c, t) => hRage(t)},
+      onSoulAttack: async (p, c, t) => {
+        hMod(t, 3000);
+        await hEnemySoul(p);
+      },
+      text: ['■【起動】サイズ3の怒羅魂頭がいればゲージ1でサイズ3のソウルへ', '■怒羅魂頭が攻撃した時、攻撃力＋3000と相手ソウル1枚を除去'],
+    },
+    'H-SS01/0029': {
+      callCan: p => hRage(p.buddy),
+      onEnter: async p => hDeckDrop(p, hMon('怒羅魂頭')),
+      onMilled: hCharge(1),
+      text: ['■登場した時、山札から怒羅魂頭1体までをドロップへ', '■山札か場からドロップに置かれた時、ゲージ＋1'],
+    },
+    'H-SS01/0030': hHandAction(
+      'サイズ3がいれば捨ててライフ1で防御力＋5000',
+      p => size3(p) && p.life > 1 && battling().some(x => x.owner === p.i && hUnit(x)),
+      async p => {
+        const t = await pick(
+          p,
+          '防御力を上げる',
+          battling().filter(x => x.owner === p.i && hUnit(x)),
+        );
+        if (t) t.bm.def = (t.bm.def || 0) + 5000;
+      },
+      async (p, c) => {
+        await discardHand(p, c);
+        payLife(p, 1);
+      },
+    ),
+    'H-SS01/0032': hUse(
+      '自身と手札1枚を捨ててドロップから怒羅魂頭をコール',
+      p => p.hand.length,
+      async p => hCallDrop(p, await pick(p, 'コールする怒羅魂頭', hFromDrop(p, hMon('怒羅魂頭')))),
+      {
+        pay: async (p, c) => {
+          toDrop(c);
+          await hDiscard(p, 1);
+        },
+      },
+    ),
+    'H-SS01/0033': {sizeDown: p => (hRager(p) ? 1 : 0), text: ['元のサイズ3の怒羅魂頭がいればサイズ−1']},
+    'H-SS01/0034': {auraAll: (p, t) => (hRage(t) && sizeOf(t) === 3 ? {crit: 1} : null), text: ['サイズ3の怒羅魂頭の打撃力＋1']},
+    'H-SS01/0036': {
+      cost: {gauge: 1, discard: 1},
+      ...hSearch(hBigRage),
+      text: ['手札1枚を捨て、山札からサイズ3の怒羅魂頭を手札へ（ターン1回）'],
+    },
+    'H-SS01/0040': {
+      counter: true,
+      ...hChoose(
+        p => fieldCards(p).filter(hRage),
+        t => {
+          t.tm.stay = {};
+        },
+      ),
+      text: ['対抗 ／ 怒羅魂頭の次の破壊を防ぐ'],
+    },
+    'H-SS01/0041': {when: {onAttack: hRager}, onAttack: hCharge(1), text: ['■攻撃した時、サイズ3の怒羅魂頭がいればゲージ＋1']},
+    'H-SS01/0042': {
+      can: p => p.life <= 6 && hRager(p) && monsters(p).some(x => hRage(x) && sizeOf(x) === 0) && hOpp(p).length,
+      declare: p => pick(p, '破壊する対象', hOpp(p)),
+      play: async (p, c, t) => {
+        if (t && areaOf(t)) await destroy(t);
+        if (!G.over) await damage(foe(p), 2);
+      },
+      text: ['ライフ6以下、サイズ0と3の怒羅魂頭で相手1枚を破壊しダメージ2'],
+    },
+    'H-SS01/0044': {cost: {gauge: 3, soul: {from: 'field', max: 3, optional: true, filter: hPart}}, text: ['場の竜装機3枚までをソウルへ']},
+    'H-SS01/0045': {
+      cost: hDropSoul(2, 1, () => true),
+      ...hInterrupt(
+        'ライフ1で攻撃力4000以下を破壊',
+        (p, c) => p.life > 1 && p.used[c.uid] !== G.turnNo && monsters(foe(p)).some(t => val(t, 'pow') <= 4000),
+        async p =>
+          hKillOne(
+            p,
+            monsters(foe(p)).filter(t => val(t, 'pow') <= 4000),
+          ),
+        async (p, c) => {
+          p.used[c.uid] = G.turnNo;
+          payLife(p, 1);
+        },
+      ),
+    },
+    'H-SS01/0047': hEnter('サイズ1と0の竜装機各1枚までを空きエリアにコール', hOpenParts),
+    'H-SS01/0048': {onEnter: hMillHeal, onDestroyedAny: hMillHeal, text: ['■登場した時か破壊された時、山札2枚を落としライフ＋1']},
+    'H-SS01/0049': {neoDouble: true, text: ['■【起動】ライフ6以下でゲージ1を払いソウルの持ち主のネオドラゴンに2回攻撃']},
+    'H-SS01/0050': {
+      when: {onJoinNeo: p => p.gauge.length && p.bariTurn !== G.turnNo},
+      onJoinNeo: async p => {
+        p.bariTurn = G.turnNo;
+        if (await hConfirm(p, 'ゲージ1でドロー1？')) {
+          await pay(p, {gauge: 1});
+          draw(p, 1);
+        }
+      },
+      text: ['■場かドロップからネオドラゴンのソウルに入った時、ゲージ1でドロー1'],
+    },
+    'H-SS01/0053': {
+      when: {onSoulAttack: (p, c, t) => hNeo(t) && p.edgeTurn !== G.turnNo},
+      onSoulAttack: async p => {
+        p.edgeTurn = G.turnNo;
+        await damage(foe(p), 1);
+      },
+      text: ['■ソウルの持ち主のネオドラゴンが攻撃した時、ダメージ1（同名ターン1回）'],
+    },
+    'H-SS01/0054': {neoCounter: hShieldPart, text: ['■【対抗】【起動】ネオドラゴンのソウルから捨て、ゲージ1とライフ1で魔法無効']},
+    'H-SS01/0055': {
+      ...hUniq,
+      ...hOnceEvent('onOwnEnter', '竜装機が登場した時、ゲージ＋1', hCharge(1), (p, c, t) => hPart(t)),
+      reviveSet: async p => {
+        const t = p.deck.shift();
+        if (t) {
+          p.drop.push(t);
+          if (hSpell(t)) p.life = 2;
+        }
+      },
+    },
+    'H-SS01/0056': {
+      play: async p => {
+        const t = await hDeckDrop(p, hUnit);
+        if (t && p.drop.includes(t) && (await hConfirm(p, '山札の一番上に置く？'))) {
+          remove(p.drop, t);
+          p.deck.unshift(t);
+        }
+      },
+      text: ['山札のモンスター1枚までをドロップへ。その後山札の一番上へ移せる'],
+    },
+    'H-SS01/0058': {
+      can: p => hParts(p).length,
+      preCast: async p => {
+        const t = await pick(p, 'ドロップする竜装機', hParts(p));
+        if (t && areaOf(t)) toDrop(t);
+        else for (const c of fieldCards(p)) if (hMove(c.soul, p.drop, t)) break;
+      },
+      play: hHeal(4),
+      text: ['場かソウルの竜装機を1枚落としライフ＋4'],
+    },
+    'H-SS01/0059': {
+      aura: p => (fieldCards(p).some(x => x.soul.length >= 3) ? {crit: 2} : null),
+      handAct: {
+        label: 'ジャックナイフを探す',
+        can: p => p.gauge.length >= 2,
+        pay: async (p, c) => {
+          await discardHand(p, c);
+          await pay(p, {gauge: 2});
+        },
+        run: hSearch(t => hUnit(t) && hNamed(t, 'ジャックナイフ')).play,
+      },
+      text: ['ソウル3枚以上の味方がいれば打撃力＋2', '■【起動】自身を捨てゲージ2で山札からジャックナイフを手札へ'],
+    },
+    'H-SS01/0060': hUse(
+      '手札1枚とゲージ1で竜装機をドロップからネオドラゴンのソウルへ',
+      (p, c) => p.hand.length && p.gauge.length && p.used[c.uid] !== G.turnNo && monsters(p).some(hNeo),
+      async p => {
+        const t = await pick(p, 'ネオドラゴン', monsters(p).filter(hNeo)),
+          x = await pick(p, '竜装機', p.drop.filter(hPart));
+        if (t && hMove(p.drop, t.soul, x)) await hSoulJoined(p, t, x);
+      },
+      {
+        pay: async (p, c) => {
+          p.used[c.uid] = G.turnNo;
+          await pay(p, {discard: 1, gauge: 1});
+        },
+      },
+    ),
+    'H-SS01/0061': {
+      can: p => p.life <= 5 && hNeo(p.field.center) && sizeOf(p.field.center) >= 2 && !foe(p).field.center,
+      play: async p => {
+        await damage(foe(p), 2);
+        if (G.over) return;
+        const t = await pick(
+          p,
+          'ソウルを落とすカード',
+          fieldCards(p).filter(x => x.soul.length),
+          true,
+        );
+        if (!t) return;
+        const xs = await hPickN(p, 'ドロップするソウル', t.soul, 3);
+        for (const x of xs) hMove(t.soul, p.drop, x);
+        if (xs.length) await damage(foe(p), xs.length);
+      },
+      text: ['ライフ5以下、中央にサイズ2以上のネオドラゴン・相手中央は空。ダメージ2とソウル3枚までの追加ダメージ'],
+    },
+    'H-EB04/0001': {
+      stackOn: 'ジャックナイフかドラム',
+      stackTest: t => hJack(t) || hDrum(t),
+      aura: (p, c) => ({
+        kw: [
+          ...(c.soul.some(x => hNamed(x, 'ジャックナイフ')) ? ['移動', '2回攻撃'] : []),
+          ...(c.soul.some(x => hNamed(x, 'ドラム')) ? ['貫通'] : []),
+        ],
+        crit: c.soul.some(x => hNamed(x, 'ドラム')) ? 1 : 0,
+      }),
+      text: ['ジャックナイフに重ねると移動・2回攻撃、ドラムなら貫通・打撃力＋1'],
+    },
+    'H-EB04/0002': hInterrupt(
+      '自身をドロップしアスモダイをドロップからコール',
+      p => p.i === G.turn && p.asmoTurn !== G.turnNo,
+      async p => hCallDrop(p, await pick(p, 'アスモダイを選ぶ', hFromDrop(p, hAsmo))),
+      async (p, c) => {
+        p.asmoTurn = G.turnNo;
+        toDrop(c);
+      },
+    ),
+    'H-EB04/0003': hAttackEvent('Dエネミーがいれば2回攻撃', hB3Double, p => hCount(p, 'Dエネミー')),
+    'H-EB04/0004': hUse(
+      'ドロップからサイズ2のネオドラゴンを重ねる',
+      p => hFromDrop(p, hNeoTwo).length,
+      async (p, c, t) => {
+        if (t && areaOf(c) && p.drop.includes(t)) await call(p, t, areaOf(c), false, p.drop, {stack: true, noRespond: true});
+      },
+      {declare: p => pick(p, '重ねる対象', hFromDrop(p, hNeoTwo))},
+    ),
+    'H-EB04/0005': {
+      when: {dropEnter: (p, c, t) => hDrum(t) && p.goTurn !== G.turnNo && p.gauge.length},
+      dropEnter: async (p, c, t) => {
+        if (!p.drop.includes(c) || !areaOf(t) || !(await hConfirm(p, 'ゲージ1を払う？'))) return;
+        p.goTurn = G.turnNo;
+        await pay(p, {gauge: 1});
+        if (await hConfirm(p, 'ソウルに入れる？（いいえでコール）')) hMove(p.drop, t.soul, c);
+        else await hCallDrop(p, c);
+      },
+      text: ['■ドラムが登場した時、ゲージ1でドロップからソウルへ入るかコール（ターン1回）'],
+    },
+    'H-EB04/0006': hEnter('相手サイズ1以下を破壊かソウル1枚除去', async p => {
+      if (await hConfirm(p, 'モンスターを破壊？（いいえでソウル除去）')) await hKillSmall(p);
+      else await hEnemySoul(p);
+    }),
+    'H-EB04/0007': {
+      ...hEnter('ゲージ1でドロップから白夜をコール', async p => {
+        if (p.gauge.length && (await hConfirm(p, 'ゲージ1でコール？'))) {
+          await pay(p, {gauge: 1});
+          await hCallDrop(p, await pick(p, '白夜を選ぶ', hFromDrop(p, hNamedUnit('白夜'))));
+        }
+      }),
+      soulAura: (p, t) => (hAttr(t, '忍者') ? {pow: 1000, def: 1000} : null),
+    },
+    'H-EB04/0008': {
+      afterCombat: async (p, c) => {
+        if (await hConfirm(p, '手札に戻す？')) toZone(c, p.hand);
+      },
+      text: ['■バトル終了時に手札に戻せる'],
+    },
+    'H-EB04/0009': {
+      stackOn: 'サイズ3の深淵',
+      stackTest: x => sizeOf(x) === 3 && hAttr(x, '深淵'),
+      backSoul: true,
+      noSoulGuard: true,
+      when: {onDefend: (p, c) => c.soul.length >= 2},
+      onDefend: async (p, c) => {
+        if (await hBackSoul(p, c)) await hNoAttack();
+      },
+      text: ['サイズ3の深淵に重ねる。ソウルガード不可', '■攻撃された時か場を離れる時、ソウル2枚を山札の下に戻して防ぐ'],
+    },
+    'H-EB04/0010': {
+      stackOn: '煉獄騎士団',
+      stackTest: t => RK(t) && t.d.size >= 2,
+      ...hInterrupt(
+        '煉獄騎士団を破壊してスタンドし相手小型を破壊',
+        p => G.turn === p.i && opposing(p, 2).length && monsters(p).some(RK),
+        async (p, c) => {
+          const t = await pick(p, '相手の対象', opposing(p, 2));
+          if (await hKillOne(p, monsters(p).filter(RK))) {
+            if (areaOf(c)) c.rest = false;
+            if (t) await destroy(t);
+          }
+        },
+      ),
+    },
+    'H-EB04/0011': {
+      ...hEnter('ダークヒーローを捨てゲージ＋2。バトル終了時手札へ', async p => {
+        if (await hDiscard(p, 1, hDark, true)) chargeTop(p, 2);
+      }),
+      returnAfterBattle: true,
+    },
+    'H-EB04/0012': {
+      ...hInterrupt(
+        'ファイナルに山札からサイズ3のヤミゲドウをコール',
+        (p, c) => G.turn === p.i && G.phase === 'final' && p.used[c.uid] !== G.turnNo,
+        async (p, c) => {
+          p.used[c.uid] = G.turnNo;
+          await hDeckCall(p, t => hBig(t) && hNamed(t, 'ヤミゲドウ'));
+        },
+      ),
+      soulMine: true,
+      burstKeys: ['onItemStrike'],
+      onItemStrike: async (p, c) => {
+        p.used['mine' + c.uid] = G.turnNo;
+        await damage(foe(p), 1);
+      },
+      text: [
+        '■【対抗】【起動】ファイナルに山札からサイズ3のヤミゲドウをコール',
+        '■爆雷 ／ ソウルにある時、相手アイテムの攻撃でダメージ1（ターン1回）',
+      ],
+    },
+    'H-EB04/0013': hHit('ゲージ＋1・ドロー1', hLifeCharge),
+    'H-EB04/0014': {
+      ...hNameEnter('demonSearch', '山札のデモンゴドルを手札へ', hSearch(hNamedUnit('デモンゴドル')).play),
+      soulAura: (p, t) => (hNamed(t, 'デモンゴドル') ? {pow: 2000, def: 2000} : null),
+    },
+    'H-EB04/0015': {
+      ...hDropAsSoul('他のアーマナイトのソウルへ', (p, c) => monsters(p).filter(x => x !== c && hArmor(x))),
+      when: {onSoulAttack: (p, c, t) => hArmor(t)},
+      onSoulAttack: async p => hPayKill(p, monsters(foe(p))),
+    },
+    'H-EB04/0016': {once: true, play: async p => draw(p, hWeapon(p) ? 2 : 1), text: ['ドロー1。武器装備ならさらに1（ターン1回）']},
+    'H-EB04/0017': hNameEnter('allMine', 'サイズ2以下1枚を手札へ戻せる', async p =>
+      hBounce(
+        await pick(
+          p,
+          '戻す対象',
+          G.p.flatMap(monsters).filter(x => sizeOf(x) <= 2),
+          true,
+        ),
+      ),
+    ),
+    'H-EB04/0018': {
+      ...hBreak(p => monsters(foe(p)).filter(x => sizeOf(x) === 3), true),
+      can: p => monsters(p).some(t => sizeOf(t) === 2 && hAttr(t, '魔術師')) && size3(foe(p)),
+    },
+    'H-EB04/0019': {sneak: true, ...hCond('潜影。月影がいれば打撃力＋1', p => monsters(p).some(hNamedUnit('月影')), {crit: 1})},
+    'H-EB04/0020': hTeamKill(
+      '髑髏武者をドロップしてそのサイズ分追加ダメージ',
+      async (p, c, t) => {
+        p.syncTurn = G.turnNo;
+        if (areaOf(t) && (await hConfirm(p, 'ドロップする？'))) {
+          const n = sizeOf(t);
+          toDrop(t);
+          await damage(foe(p), n);
+        }
+      },
+      (p, c, t) => p.syncTurn !== G.turnNo && hSkull(t) && hUnit(t),
+    ),
+    'H-EB04/0021': {
+      counter: true,
+      once: true,
+      can: p => p.skullTurn === G.turnNo && p.skulls >= 2,
+      play: hDraw(3),
+      text: ['対抗 ／ 髑髏武者がこのターン2枚以上破壊されていればドロー3（ターン1回）'],
+    },
+    'H-EB04/0022': {
+      alsoId: 'EB01/0013',
+      ...hHandDrop(
+        '自身を捨てゲージ1でデュエルズィーガーを探す',
+        p => p.gauge.length,
+        hDiscardFee(1),
+        hSearch(t => hNamed(t, 'デュエルズィーガー')).play,
+      ),
+    },
+    'H-EB04/0023': {
+      sizeDown: (p, c) => (monsters(p).some(t => t !== c && hBigRage(t)) ? 3 : 0),
+      text: ['他に元サイズ3の怒羅魂頭がいればサイズ−3'],
+    },
+    'H-EB04/0024': {saveRage: true, text: ['他の怒羅魂頭が場を離れる時に自身をドロップして残せる']},
+    'H-EB04/0025': hDestroyOnEnter(
+      p => monsters(foe(p)),
+      p => hCount(p, '冒険者'),
+    ),
+    'H-EB04/0026': {
+      ...hDropAsSoul('サイズ2以上でソウルのない魔王に入りソウルガードを付与', p =>
+        monsters(p).filter(t => hMaster(t) && sizeOf(t) >= 2 && !t.soul.length),
+      ),
+      soulAura: (p, t) => (hMaster(t) ? {kw: ['ソウルガード']} : null),
+    },
+    'H-EB04/0027': {
+      once: true,
+      play: async p => {
+        if (p.drop.some(hMon('魔王')) && (await hConfirm(p, '魔王を回収？（いいえでゲージとダメージ）')))
+          await hDropGet(p, hMon('魔王'), false);
+        else {
+          chargeTop(p, 1);
+          await damage(foe(p), 1);
+        }
+      },
+      text: ['魔王1枚を回収かゲージ＋1とダメージ1（ターン1回）'],
+    },
+    'H-EB04/0028': hEnter('ドロップのアイテムを装備かワイダーサカーをコール', async p => {
+      const x = await pick(
+        p,
+        '装備かコール',
+        hFromDrop(p, t => t.d.type === 'item' || hMon('ワイダーサカー')(t)),
+        true,
+      );
+      if (x?.d.type === 'item') await hReviveItem(p, x);
+      else await hCallDrop(p, x);
+    }),
+    'H-EB04/0029': {
+      callCan: p => hAttr(p.buddy, '黒竜'),
+      ...hOnKill('霊撃でダメージ1、相手ゲージ1枚除去', async p => {
+        await damage(foe(p), 1);
+        hDropGauge(foe(p));
+      }),
+    },
+    'H-EB04/0031': hInterrupt(
+      '自身をドロップしてサイズ1以下を破壊',
+      p => opposing(p, 1).length,
+      hKillSmall,
+      async (p, c) => toDrop(c),
+    ),
+    'H-EB04/0032': {
+      once: true,
+      play: async p => {
+        const t = await pick(
+          p,
+          '搭乗先を選ぶ（キャンセルでライフ＋2）',
+          p.drop.filter(t => t.d.ride && canPay(p, t.d.rideCost, t)),
+          true,
+        );
+        if (!t) return heal(p, 2);
+        const g = await chooseGauge(p, t.d.rideCost, t);
+        if (!g) return;
+        remove(p.drop, t);
+        await pay(p, t.d.rideCost, g);
+        await placeTransformed(p, t, t.d.rideCost, '搭乗');
+      },
+      text: ['ライフ＋2かドロップから搭乗（ターン1回）'],
+    },
+    'H-EB04/0033': {once: true, can: p => p.life >= 7, play: hLifeCharge, text: ['ライフ7以上でゲージ＋1・ドロー1（ターン1回）']},
+    'H-EB04/0034': {
+      can: p => monsters(p).some(hNeo),
+      play: async p => {
+        const t = await pick(
+          p,
+          'ネオドラゴンをコール',
+          hHandOrDrop(p, x => hMon('ネオドラゴン')(x) && canPay(p, costOf(p, x), x)),
+          true,
+        );
+        if (t) await chooseArea(p, t, false, p.hand.includes(t) ? p.hand : p.drop, {noRespond: true});
+        if (monsters(p).filter(hNeo).length >= 3) await damage(foe(p), 3);
+      },
+      text: ['ネオドラゴンがいれば手札かドロップから追加コール。3体以上でダメージ3'],
+    },
+    'H-EB04/0035': {
+      ...hUniq,
+      ...hOnceEvent('onOwnEnter', '自ターンに爆雷が登場した時、ドロー1', hDraw(1), (p, c, t) => G.turn === p.i && t?.d?.burstKeys),
+    },
+    'H-EB04/0037': hCond('拳を装備中は攻防＋2000・移動', hFist, {pow: 2000, def: 2000, kw: ['移動']}),
+    'H-EB04/0038': {counter: true, once: true, can: hWasHit, play: hCharge(3), text: ['対抗 ／ ダメージを受けた時、ゲージ＋3（ターン1回）']},
+    'H-EB04/0039': {
+      ...hBreak(p => opposing(p, 2), true),
+      can: p => hWeapon(p) && !p.field.center && opposing(p, 2).length,
+      text: ['対抗 ／ 武器を装備し中央が空なら相手のサイズ2以下を破壊'],
+    },
+    'H-EB04/0040': {noCenterCall: true, ...hAttackEvent('相手のサイズ1以下を破壊。中央へのコール不可', hKillSmall)},
+    'H-EB04/0041': hAttackEvent('どちらかにダメージ1', async p =>
+      damage((await hConfirm(p, '相手にダメージ？（いいえで自分）')) ? foe(p) : p, 1),
+    ),
+    'H-EB04/0042': {
+      counter: true,
+      can: p => hVariety(fieldCards(p), t => hAttr(t, '72柱')) >= 3,
+      declare: p => hPickN(p, '手札に戻す', G.p.flatMap(monsters), 2),
+      play: async (p, c, ts) => {
+        for (const t of ts || []) await hBounce(t);
+      },
+      text: ['対抗 ／ 72柱が3種以上でモンスター2枚までを手札へ'],
+    },
+    'H-EB04/0043': {
+      counter: true,
+      once: true,
+      ...hChoose(
+        p => monsters(p).filter(hAsmo),
+        t => {
+          t.rest = false;
+        },
+      ),
+      text: ['対抗 ／ アスモダイをスタンド（ターン1回）'],
+    },
+    'H-EB04/0044': {
+      play: async p => {
+        chargeTop(p, 2);
+        if (
+          hMove(
+            p.drop,
+            p.deck,
+            await pick(
+              p,
+              '山札に戻す',
+              p.drop.filter(t => hAttr(t, '秘剣') || hNamed(t, '絶命陣')),
+              true,
+            ),
+          )
+        )
+          shuffle(p.deck);
+      },
+      text: ['ゲージ＋2。ドロップの秘剣か絶命陣1枚を山札に戻せる'],
+    },
+    'H-EB04/0045': {
+      counter: true,
+      onlyFromSoul: true,
+      can: (p, c) => G.brokenOwner === p && p.sets.some(x => hNamed(x, '秘剣 絶命陣') && x.soul.includes(c)) && hBothSmall(p).length,
+      declare: p => pick(p, '破壊する対象', hBothSmall(p)),
+      play: async (p, c, t) => {
+        if (t && (await destroy(t))) await damage(foe(p), 2);
+      },
+      text: ['対抗 ／ 味方破壊時に秘剣 絶命陣のソウルから使い相手の小型かアイテムを破壊しダメージ2'],
+    },
+    'H-EB04/0046': {
+      can: p => monsters(p).some(t => hAncient(t) && sizeOf(t) === 3),
+      play: async (p, c) => {
+        if (hLady(p).length && (await hConfirm(p, 'ドラゴンロードのソウルへ？'))) {
+          const t = await pick(p, 'ソウルに入れる先', hLady(p));
+          if (t) {
+            t.soul.push(c);
+            c.movedToSoul = true;
+          }
+        } else await hDeckCall(p, t => hUnit(t) && t.d.size === 0, true);
+      },
+      ...hOnceEvent('onSoulAttack', 'ドラゴンロードが攻撃した時、ゲージ＋1', hCharge(1), (p, c, t) => hAttr(t, 'ドラゴンロード')),
+      text: [
+        'サイズ3のエンシェントがいれば山札からサイズ0を無料コールか、ドラゴンロードのソウルへ',
+        '■ソウルの持ち主が攻撃した時、ゲージ＋1（ターン1回）',
+      ],
+    },
+    'H-EB04/0047': {...hFightBoost('怒羅魂頭', () => [6000, 6000]), text: ['対抗 ／ 戦闘中の怒羅魂頭の攻防＋6000']},
+    'H-EB04/0048': {noCenter: true, ...hCond('センター不可。ライフ5以下で攻撃力＋1000・打撃力＋1', p => p.life <= 5, {pow: 1000, crit: 1})},
+    'H-EB04/0050': {
+      counter: true,
+      can: p => G.knightBroken === p,
+      play: async p => {
+        heal(p, 1);
+        await hDropGet(p, hRecoverKnight, false);
+      },
+      text: ['対抗 ／ 騎士が破壊された時、ライフ＋1と騎士1枚を回収'],
+    },
+    'H-EB04/0051': {
+      when: {onMainStart: hStarSides},
+      onMainStart: async p => {
+        draw(p, 1);
+        await damage(foe(p), 1);
+      },
+      text: ['■メインフェイズ開始時に左右に星がいればドロー1とダメージ1'],
+    },
+    'H-EB04/0052': {
+      counter: true,
+      ...hChoose(
+        p => fieldCards(p).filter(x => hAttr(x, '星')),
+        (t, p) => {
+          t.tm.stay = {};
+          if (hStarSides(p)) chargeTop(p, 1);
+        },
+      ),
+      text: ['対抗 ／ 星1枚を次の破壊から守り、左右が星ならゲージ＋1'],
+    },
+    'H-EB04/0053': {
+      ...hUniq,
+      ...hOnceEvent(
+        'onSpellUse',
+        '大魔法を使った時、ドロー2して自身をドロップ',
+        async (p, c) => {
+          draw(p, 2);
+          toDrop(c);
+        },
+        (p, c, t) => hNamed(t, '大魔法'),
+      ),
+    },
+    'H-EB04/0056': {
+      callCan: p => p.drop.some(t => hAttr(t, '死')),
+      sneak: true,
+      ...hHit('他に死があればライフ＋1', hHeal(1), (p, c) => hWith(p, c, t => hAttr(t, '死'))),
+    },
+    'H-EB04/0057': {
+      play: async p => {
+        p.noMonsterReply = G.turnNo;
+      },
+      text: ['このターン相手モンスターへの攻撃中は相手の対抗不可'],
+    },
+    'H-EB04/0058': {...hRecover(t => hUnit(t) && t.d.sneak), text: ['ドロップから潜影のモンスターを回収']},
+    'H-EB04/0059': {
+      returnAfterBattle: true,
+      ...hEnter(
+        '他のダークヒーローがいれば相手ソウル1枚を除去可能。バトル終了時に手札へ',
+        async p =>
+          hEject(
+            p,
+            await pick(
+              p,
+              '対象',
+              monsters(foe(p)).filter(x => x.soul.length),
+              true,
+            ),
+          ),
+        hDarkActive,
+      ),
+    },
+    'H-EB04/0060': {
+      play: async p => {
+        chargeTop(p, 1);
+        if (p.deck.length && (await hConfirm(p, p.deck[0].d.name + 'をドロップへ？'))) await hMill(p, 1);
+      },
+      text: ['ゲージ＋1後、山札の一番上を見て落とすか決める'],
+    },
+    'H-EB04/0061': {
+      counter: true,
+      ...hChoose(
+        p => monsters(foe(p)),
+        t => {
+          t.rest = true;
+        },
+      ),
+      can: p => !monsters(p).length && monsters(foe(p)).length,
+      text: ['対抗 ／ 自分のモンスターがいなければ相手1体をレスト'],
+    },
+    'H-EB04/0062': hHandDrop(
+      'サイズ2のネオドラゴンがいれば捨ててライフ＋1、2枚でドロー1、3枚で回収',
+      p => p.seeker !== G.turnNo && monsters(p).some(hNeoTwo),
+      async (p, c) => {
+        p.seeker = G.turnNo;
+        await discardHand(p, c);
+      },
+      async p => {
+        heal(p, 1);
+        if (hCount(p, 'ネオドラゴン') >= 2) draw(p, 1);
+        if (hCount(p, 'ネオドラゴン') >= 3) await hDropGet(p, () => true, false);
+      },
+    ),
+    'H-EB04/0063': {neoBreak: true, text: ['■【起動】ネオドラゴンのソウルからゲージ2で相手モンスターを破壊']},
+    'H-EB04/0064': {...hRecover(hMon('竜装機')), text: ['ドロップから竜装機のモンスターを回収']},
+    'H-EB04/0065': {
+      can: p => p.life <= 6,
+      once: true,
+      play: async p => {
+        for (let i = 0; i < 2; i++) if (!(await hDropGet(p, t => hHundred(t) && t.d.size <= 1))) break;
+      },
+      text: ['ライフ6以下でドロップのサイズ1以下の百鬼2枚までを回収（ターン1回）'],
+    },
+    'H-BT04/0001': {
+      stackOn: 'ドラム',
+      bond: true,
+      onAttackPhaseStart: async p => hKillOne(p, hOpp(p)),
+      text: ['ドラムに重ねる', '■ライフ0の時ソウル1枚でライフ1', '■アタックフェイズ開始時、相手のカード1枚を破壊'],
+    },
+    'H-BT04/0002': {
+      sizeDown: (p, c) => (monsters(p).some(t => t !== c && t.d.size === 3) ? 2 : 0),
+      saveBig: true,
+      text: ['サイズ3がいればサイズ−2。サイズ3の破壊を自身のドロップで防げる'],
+    },
+    'H-BT04/0003': hEnter('山札からソウル＋3', async (p, c) => {
+      if (areaOf(c)) c.soul.push(...p.deck.splice(0, 3));
+    }),
+    'H-BT04/0004': {
+      cost: {gauge: 2, sacrifice: 1},
+      soulCounter: hRestoreWeapon,
+      ...hInterrupt(
+        'ライフ5以下で武器のソウルへ。ゲージ1で武器をスタンド',
+        p => p.life <= 5 && hWeapon(p),
+        async (p, c) => {
+          if (hWeapon(p)) toZone(c, p.field.item.soul);
+        },
+      ),
+    },
+    'H-BT04/0005': {
+      cost: hDropSoul(3, 2, hBlackDragon, true),
+      onBattleDestroyed: hAutoDamage(1),
+      text: ['黒竜2枚までをソウルへ', '■攻撃で破壊された時、ダメージ1'],
+    },
+    'H-BT04/0006': {
+      cost: hDropSoul(3, 3, hBlackKnight, true),
+      onCall: async (p, c) => {
+        if (isBuddyMonster(p, c)) await soulCost(p, c, {from: 'drop', max: 2, filter: hBlackKnight, optional: true});
+      },
+      ...hInterrupt(
+        'サイズ以上のソウルを山札の下に置いて相手1体を破壊',
+        (p, c) => monsters(foe(p)).some(x => sizeOf(x) <= c.soul.length),
+        async (p, c) => {
+          const t = await pick(
+            p,
+            '破壊する対象',
+            monsters(foe(p)).filter(x => sizeOf(x) <= c.soul.length),
+          );
+          if (!t) return;
+          const n = sizeOf(t),
+            ts = await hPickN(p, '山札の下へ戻す順番', c.soul, c.soul.length);
+          if (ts.length < n) return;
+          for (const x of ts) hMove(c.soul, p.deck, x);
+          await destroy(t);
+        },
+      ),
+    },
+    'H-BT04/0007': {
+      cost: hDropSoul(1, 1, () => true),
+      ...hOnceAct(
+        'ソウルの竜装機を落とし相手1枚を破壊',
+        (p, c) => c.soul.some(hPart) && hOpp(p).length,
+        async p => hKillOne(p, hOpp(p)),
+        async (p, c) => hMove(c.soul, p.drop, await pick(p, 'ドロップする竜装機', c.soul.filter(hPart))),
+      ),
+    },
+    'H-BT04/0008': {
+      cost: {gauge: 3, soul: {from: 'field', max: 4, min: 1, optional: true, filter: hMon('百鬼')}},
+      burstKeys: ['onFoeDraw'],
+      when: {onFoeDraw: p => p.life <= 6},
+      onFoeDraw: hAutoDamage(1),
+      text: ['百鬼1体以上をソウルへ', '■爆雷 ／ ライフ6以下で相手が引いた時、ダメージ1'],
+    },
+    'H-BT04/0009': hTaken(
+      'ゲージ1でドロー1',
+      async p => {
+        if (p.gauge.length && (await hConfirm(p, 'ゲージ1で引く？'))) {
+          await pay(p, {gauge: 1});
+          draw(p, 1);
+        }
+      },
+      undefined,
+      true,
+    ),
+    'H-BT04/0010': {
+      aura: (p, c) => ({crit: c.soul.length}),
+      ...hOnceAct('ゲージ1で山札からソウル＋1。ソウル枚数分の打撃力増加', p => p.gauge.length, hTopSoul, hFee(1)),
+    },
+    'H-BT04/0012': hOnceAct(
+      '山札2枚を落として防御力5000以下を破壊か2回攻撃',
+      p => p.deck.length >= 2,
+      async (p, c) => {
+        if (await hConfirm(p, '相手を破壊？（いいえで2回攻撃）'))
+          await hKillOne(
+            p,
+            monsters(foe(p)).filter(t => val(t, 'def') <= 5000),
+          );
+        else await hB3Double(p, c);
+      },
+      async p => hMill(p, 2),
+    ),
+    'H-BT04/0013': {
+      once: true,
+      play: async p => {
+        chargeTop(p, 1);
+        await hRevealSlay.play(p);
+      },
+      text: ['ゲージ＋1後、上3枚から斬魔1枚までを手札へ。残りを落とす（ターン1回）'],
+    },
+    'H-BT04/0014': hOnKill('霊撃1、ドロップの黒竜モンスター4種以上なら4', async p =>
+      damage(foe(p), hVariety(p.drop, hMon('黒竜')) >= 4 ? 4 : 1),
+    ),
+    'H-BT04/0015': {
+      ...hChoose(
+        p => monsters(foe(p)),
+        async (t, p) => {
+          const n = sizeOf(t);
+          if (await destroy(t)) heal(p, n);
+        },
+      ),
+      text: ['相手モンスターを破壊し、そのサイズ分回復'],
+    },
+    'H-BT04/0016': {
+      counter: true,
+      play: async p => {
+        if (foeAttacking(p) && (await hConfirm(p, '攻撃を無効化？（いいえで黒騎士をバディ扱い）'))) await hNoAttack();
+        else p.blackBuddy = G.turnNo;
+      },
+      text: ['対抗 ／ 攻撃無効か、攻撃フェイズに黒騎士をバディとして扱う'],
+    },
+    'H-BT04/0017': {cost: {gauge: 1, damage: 1}, sneak: true, ...hHit('ドロー1。潜影持ち', hDraw(1))},
+    'H-BT04/0018': hInterrupt(
+      'ファイナルにゲージ1とソウル3枚で追加ターン',
+      (p, c) => G.phase === 'final' && G.turn === p.i && c.soul.length >= 3 && p.gauge.length,
+      async p => {
+        G.extraTurn = p.i;
+      },
+      async (p, c) => {
+        await pay(p, {gauge: 1});
+        await hEject(p, c, 3);
+      },
+    ),
+    'H-BT04/0019': hEnter(
+      'ソウルを持つネオドラゴンがいればゲージ＋1とドロー1',
+      async p => {
+        p.dust = G.turnNo;
+        await hLifeCharge(p);
+      },
+      p => p.dust !== G.turnNo && monsters(p).some(t => hNeo(t) && t.soul.length),
+    ),
+    'H-BT04/0020': {
+      auraAll: (p, t) => (hJack(t) ? {kw: ['移動']} : null),
+      aura: p => ({pow: 1000 * hTotalSoul(p)}),
+      text: ['ジャックナイフに移動。味方のソウル1枚ごとに攻撃力＋1000'],
+    },
+    'H-BT04/0021': {noCenter: true, ...hTaken('相手のゲージを1枚落とす', async p => hDropGauge(foe(p)), undefined, true)},
+    'H-BT04/0022': hInterrupt(
+      '五角を手札から捨て相手サイズ2以下をレスト',
+      (p, c) => p.used[c.uid] !== G.turnNo && p.hand.some(hFiveMon) && opposing(p, 2).length,
+      async p => {
+        const t = await pick(p, 'レストする対象', opposing(p, 2));
+        if (t) t.rest = true;
+      },
+      async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        await hDiscardOne(p, hFiveMon);
+      },
+    ),
+    'H-BT04/0023': {cost: hDropSoul(1, 1, x => hAttr(x, '竜騎士')), text: ['ドロップの竜騎士をソウルへ']},
+    'H-BT04/0024': {
+      cost: {damage: 1},
+      can: p => fieldCards(p).some(hFive),
+      once: true,
+      play: hLifeCharge,
+      text: ['五角がいれば自分にダメージ1、ゲージ＋1とドロー1（ターン1回）'],
+    },
+    'H-BT04/0025': {
+      set: true,
+      cost: {soul: {from: 'deckTop', max: 2}},
+      ...hInterrupt(
+        'ソウル1枚で次のダメージ1軽減。空なら自身をドロップ',
+        (p, c) => c.soul.length,
+        async (p, c) => {
+          p.damageCut = {n: (p.damageCut?.n || 0) + 1};
+          if (!c.soul.length) toDrop(c);
+        },
+        hCostSoul,
+      ),
+    },
+    'H-BT04/0026': {
+      centerAttackOnly: true,
+      ...hCond('左右への攻撃不可。他の竜騎士で攻撃力＋3000', (p, c) => hWith(p, c, x => hAttr(x, '竜騎士')), {pow: 3000}),
+    },
+    'H-BT04/0027': {
+      aura: (p, c) => (hWith(p, c, hArmor) ? {kw: ['貫通']} : null),
+      ...hAttackEvent('他にデュエルドラゴンがいれば2回攻撃', hB3Double, (p, c) => hWith(p, c, hDuel)),
+    },
+    'H-BT04/0028': hHandAction(
+      'ゲージ1とライフ1で中央にコールし攻撃を引き受ける',
+      p => foeAttacking(p) && p.life > 1 && p.gauge.length,
+      async (p, c) => {
+        if (p.hand.includes(c)) {
+          await call(p, c, 'center', false, p.hand, {noRespond: true});
+          if (G.battle && p.field.center === c) G.battle.target = c;
+        }
+      },
+      p => pay(p, {gauge: 1, life: 1}),
+    ),
+    'H-BT04/0030': {
+      cost: {gauge: 2, discard: 1},
+      play: async p => hDeckCall(p, t => hBig(t) && hDuel(t), true),
+      text: ['手札1枚を捨て山札からサイズ3のデュエルドラゴンを無料コール'],
+    },
+    'H-BT04/0031': {
+      ...hUniq,
+      when: {onAttackEnd: p => p.gauge.length},
+      onAttackEnd: async p => {
+        if (await hConfirm(p, 'ゲージ1でソウルを増やす？')) {
+          await pay(p, {gauge: 1});
+          await hTopSoul(
+            p,
+            await pick(
+              p,
+              'ソウルを増やす',
+              fieldCards(p).filter(t => !t.d.privateSoul),
+            ),
+          );
+        }
+      },
+      text: ['■攻撃フェイズ終了時にゲージ1で味方のソウル＋1'],
+    },
+    'H-BT04/0033': {
+      can: p => hSpirit(p) >= 5 && p.field.item,
+      play: async p => {
+        const t = await pick(p, 'スタンドするアイテム', hItems(p));
+        if (t) {
+          t.rest = false;
+          hMod(t, 0, 0, 1);
+        }
+        G.extraAttack = p.i;
+      },
+      text: ['ドロップの斬魔と闘気が5枚以上でアイテムをスタンド・打撃力＋1、追加攻撃フェイズ'],
+    },
+    'H-BT04/0036': {
+      callCan: p => hVariety(p.drop, hDeath) >= 3,
+      sneak: true,
+      auraAll: (p, t, c) => (t !== c && hMon('死')(t) ? {pow: 2000, crit: 1} : null),
+      text: ['ドロップに死3種でコール。潜影と他の死の攻撃力＋2000・打撃力＋1'],
+    },
+    'H-BT04/0037': {
+      ...hAttackShield(
+        '味方を破壊',
+        p => G.battle.target === 'fighter' && monsters(p).length,
+        async p => {
+          chargeTop(p, 1);
+          heal(p, 1);
+        },
+      ),
+      notNullified: true,
+      preCast: async p => hKillOne(p, monsters(p)),
+    },
+    'H-BT04/0038': hUse('手札1枚を捨てレストして相手モンスターの配置を変更', (p, c) => !c.rest && p.hand.length, hShiftAll, {
+      pay: async (p, c) => {
+        await hDiscard(p, 1);
+        await hRest(p, c);
+      },
+    }),
+    'H-BT04/0039': {play: hDeathRush, text: ['ドロップからサイズの異なる死を2体まで別エリアにコールし追加攻撃フェイズ']},
+    'H-BT04/0040': hNeoAtt('ゲージ1で相手1枚を破壊', async p => hPayKill(p, hOpp(p))),
+    'H-BT04/0041': hNeoAtt('相手ソウルを1枚落とす', hEnemySoul),
+    'H-BT04/0042': {onlyArea: 'left', neoDiscount: true, text: ['レフト限定。ネオドラゴンのコールコストをゲージ1軽減']},
+    'H-BT04/0043': hReveal(3, x => hSmall(x) || x.d.type === 'item', '小型モンスターかアイテム'),
+    'H-BT04/0044': {...hNegateCall('サイズ3', hBig), cost: {gauge: 1, discard: 1}},
+    'H-BT04/0046': {
+      can: p => p.drop.filter(hPart).length >= 5,
+      preCast: async p => {
+        for (let i = 0; i < 5; i++) hMove(p.drop, p.deck, await pick(p, '山札の下に戻す順番', p.drop.filter(hPart)));
+      },
+      play: async p => {
+        const t = await pick(p, 'スタンドするモンスター', monsters(p));
+        if (t) t.rest = false;
+        for (const w of hItems(p)) if (hAttr(w, '武器')) w.rest = false;
+        G.extraAttack = p.i;
+        p.sealedExtra = true;
+      },
+      text: ['竜装機5枚を山札の下へ。武器とモンスター1枚をスタンドし相手対抗不可の追加攻撃フェイズ'],
+    },
+    'H-BT04/0047': {
+      onlyWarMachines: true,
+      ...hInterrupt(
+        '手札1枚で相手の攻撃力か防御力−2000',
+        p => p.hand.length && hOpp(p).length,
+        async p => {
+          const t = await pick(p, '弱体化する対象', hOpp(p));
+          if (await hConfirm(p, '攻撃力を下げる？（いいえで防御力）')) hMod(t, -2000);
+          else hMod(t, 0, -2000);
+        },
+        p => hDiscard(p, 1),
+      ),
+    },
+    'H-BT04/0048': {callCan: p => p.life <= 5, text: ['ライフ5以下でコール']},
+    'H-BT04/0049': {
+      noCenter: true,
+      ...hEnter('装備に貫通を付与。センター不可', async p => hMod(await pick(p, 'アイテムを選ぶ', hItems(p)), 0, 0, 0, '貫通')),
+    },
+    'H-BT04/0050': {onDestroyedByEffect: hDraw(1), text: ['■効果で破壊された時、ドロー1']},
+    'H-BT04/0051': hBeforeMain('山札から必殺技を探しファイナルへ', async p => {
+      await searchDeck(p, x => x.d.type === 'impact', '必殺技を探す', true);
+      G.jumpPhase = 'final';
+    }),
+    'H-BT04/0052': hShield(p => fieldCards(p).some(x => x.d.name.includes('五角'))),
+    'H-BT04/0053': {cost: {gauge: 1, damage: 1}, ...hTaken('攻撃以外ならライフ＋1', hHeal(1), (p, c, n, attack) => !attack, true)},
+    'H-BT04/0054': finisher(2, p => ['武装騎竜', '竜騎士'].every(a => fieldCards(p).some(x => x.d.attr.includes(a)))),
+    'H-BT04/0055': hDestroyOnEnter(hOpp, p => hVariety(p.drop, hDuel) >= 3),
+    'H-BT04/0057': hAttackEvent(
+      'ライフ5以下でソウル入り武器があれば2回攻撃',
+      hB3Double,
+      p => p.life <= 5 && hItems(p).some(t => hAttr(t, '武器') && t.soul.length),
+    ),
+    'H-BT04/0058': {
+      ...hChoose(
+        p => monsters(p),
+        t => hMod(t, 0, 0, 0, '2回攻撃'),
+      ),
+      can: p => !p.field.center && monsters(p).length,
+      once: true,
+      text: ['中央が空ならモンスター1体に2回攻撃を付与（ターン1回）'],
+    },
+    'H-BT04/0059': {counter: true, once: true, play: hCharge(3), text: ['対抗 ／ ゲージ＋3（ターン1回）']},
+    'H-BT04/0060': {
+      counter: true,
+      can: p => p.drop.some(hSlay),
+      play: async p => {
+        p.damageZero = true;
+        heal(p, 1);
+      },
+      text: ['対抗 ／ ドロップに斬魔があれば次のダメージ0・ライフ＋1'],
+    },
+    'H-BT04/0061': {foeProof: true, ...hCond('相手の効果破壊を防ぐ。ライフ6以上なら打撃力−1', p => p.life >= 6, {crit: -1})},
+    'H-BT04/0063': hOnKill(
+      '他の黒騎士がいればダメージ1、バディなら2',
+      async (p, c) => damage(foe(p), isBuddyMonster(p, c) ? 2 : 1),
+      hOtherBlack,
+    ),
+    'H-BT04/0064': {buddyProof: true, ...hCond('他の黒騎士がいれば防御力＋5000。バディなら相手の効果破壊を防ぐ', hOtherBlack, {def: 5000})},
+    'H-BT04/0065': {
+      aura: (p, c) => ({...(hOtherBlack(p, c) ? {pow: 3000, def: 3000} : {}), crit: isBuddyMonster(p, c) ? 2 : 0}),
+      text: ['他の黒騎士がいれば攻防＋3000。バディなら打撃力＋2'],
+    },
+    'H-BT04/0066': hDropAsSoul('味方のサイズ2以上のソウルへ', (p, c) => monsters(p).filter(t => t !== c && sizeOf(t) >= 2)),
+    'H-BT04/0067': {set: true, protectDead: true, text: ['死のモンスターの手札戻しと相手効果による破壊を防ぐ']},
+    'H-BT04/0068': {
+      play: async p => {
+        let n = 0;
+        for (const t of monsters(p).filter(hBlackDragon)) {
+          const hit = val(t, 'crit');
+          if (await destroy(t)) n += hit;
+        }
+        if (n && !G.over) await damage(foe(p), n);
+      },
+      text: ['味方の黒竜を全て破壊し、破壊した打撃力の合計分ダメージ'],
+    },
+    'H-BT04/0069': hSoulSide('left'),
+    'H-BT04/0071': hSoulSide('right'),
+    'H-BT04/0072': {
+      counter: true,
+      ...hChoose(
+        p => hItems(p).filter(t => hAttr(t, '武器')),
+        t => {
+          t.rest = false;
+        },
+      ),
+      can: p => timing?.phase === 'after' && timing.byWeapon && timing.dealtBy === p && hWeapon(p),
+      text: ['対抗 ／ 武器がダメージを与えた時、武器をスタンド'],
+    },
+    'H-BT04/0073': hBeforeMain('ゲージ＋2とドロー2でメイン終了', async p => {
+      chargeTop(p, 2);
+      draw(p, 2);
+      G.jumpPhase = 'attack';
+    }),
+    'H-BT04/0074': {
+      counter: true,
+      can: p => foeAttacking(p),
+      play: async () => {
+        if (G.battle?.atk.length === 1) await hNoAttack();
+      },
+      text: ['対抗 ／ 単独攻撃を無効化'],
+    },
+    'H-BT04/0075': {cost: {gauge: 2, discard: 1}, notNullified: true, text: ['手札1枚を捨てて装備。単独攻撃は無効化されない']},
+    'H-BT04/0076': hNameEnter('leon', '戦神機を捨てドロー2', async p => {
+      if (await hDiscard(p, 1, t => hAttr(t, '戦神機'), true)) draw(p, 2);
+    }),
+    'H-BT04/0077': {
+      cost: {gauge: 3, discard: 1},
+      ...hChoose(hOpp, async (t, p) => {
+        await hEject(p, t);
+        await destroy(t);
+      }),
+      text: ['手札1枚を捨てて相手のソウル1枚を落とし持ち主のカードを破壊'],
+    },
+    'H-BT04/0078': {aura: p => ({pow: 1000 * p.drop.filter(t => hAttr(t, '武器')).length}), text: ['ドロップの武器1枚ごとに攻撃力＋1000']},
+    'H-BT04/0080': {callCan: p => fieldCards(p).some(hFive), text: ['場に五角があればコール可能']},
+    'H-BT04/0081': hInterrupt(
+      '自身をドロップして紅蓮か拳の打撃力＋1',
+      p => hRaiseFist(p).length,
+      async p => hMod(await pick(p, '強化する対象', hRaiseFist(p)), 0, 0, 1),
+      async (p, c) => toDrop(c),
+    ),
+    'H-BT04/0082': {
+      once: true,
+      can: p => p.life <= 5 && p.hand.length <= 2 && foe(p).hand.length <= 2,
+      play: async p => {
+        for (const q of [p, foe(p)]) await hEmpty(q);
+        for (const q of [p, foe(p)]) draw(q, 4);
+      },
+      text: ['ライフ5以下で双方手札2枚以下なら、双方全て捨てて4枚引く（ターン1回）'],
+    },
+    'H-BT04/0083': {
+      ...hBreak(hFoeBack, true),
+      can: p => hWasHit(p) && hFoeBack(p).length,
+      text: ['対抗 ／ ダメージを受けた時、相手アイテムか魔法を破壊'],
+    },
+    'H-BT04/0084': {
+      counter: true,
+      once: true,
+      ...hChoose(p => fieldCards(p).filter(t => hAttr(t, '竜騎士')), hBounce),
+      text: ['対抗 ／ 竜騎士1枚を手札へ（ターン1回）'],
+    },
+    'H-BT04/0088': {
+      noCenter: true,
+      callCan: p => hVariety(p.drop, hDuel) >= 4,
+      text: ['センター不可。ドロップのデュエルドラゴン4種以上でコール可能'],
+    },
+    'H-BT04/0089': {
+      play: async p => {
+        if (foe(p).sets.length && (await hConfirm(p, '設置魔法を破壊？（いいえでソウルを落とす）'))) await hKillOne(p, foe(p).sets);
+        else await hEnemySoul(p);
+      },
+      text: ['相手の設置魔法1枚を破壊か相手のソウル1枚除去'],
+    },
+    'H-BT04/0090': {
+      counter: true,
+      lastChance: true,
+      can: p => !p.hellReturn && G.lethal === p,
+      play: async p => {
+        p.hellReturn = true;
+        p.lifeGuard = G.turnNo;
+      },
+      text: ['対抗 ／ ライフ0になる時、次のライフ0を1に置換（試合1回）'],
+    },
+    'H-BT04/0093': {onlyArea: 'center', sneak: true, text: ['センター限定。潜影']},
+    'H-BT04/0094': {
+      sneak: true,
+      ...hHit(
+        'ライフ6以下なら相手の設置魔法かアイテムを破壊',
+        async p => hKillOne(p, hFoeBack(p)),
+        p => p.life <= 6,
+      ),
+    },
+    'H-BT04/0095': hHandAction(
+      'コールして自分にダメージ1',
+      (p, c) => canPay(p, c.d.cost, c),
+      async (p, c) => {
+        if (p.hand.includes(c)) {
+          await chooseArea(p, c, false, p.hand, {noRespond: true});
+          if (areaOf(c)) await damage(p, 1);
+        }
+      },
+    ),
+    'H-BT04/0097': {
+      counter: true,
+      can: p => G.resp?.by === foe(p) && G.resp.impact,
+      play: hHeal(4),
+      text: ['対抗 ／ 相手が必殺技を使った時、ライフ＋4'],
+    },
+    'H-BT04/0098': {
+      counter: true,
+      play: async p => {
+        p.safeSides = G.turnNo;
+      },
+      text: ['対抗 ／ このターン左右の味方は破壊されない'],
+    },
+    'H-BT04/0099': hInterrupt(
+      '自分のターンに味方1体を破壊してスタンド',
+      (p, c) => p.i === G.turn && p.used[c.uid] !== G.turnNo && monsters(p).length,
+      async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        if ((await hKillOne(p, monsters(p))) && areaOf(c)) c.rest = false;
+      },
+    ),
+    'H-BT04/0100': {
+      when: {onSoulHit: (p, c, t) => hNeo(t)},
+      onSoulHit: async p => {
+        if (await hConfirm(p, 'ゲージを増やす？（いいえで回復）')) chargeTop(p, 1);
+        else heal(p, 1);
+      },
+      text: ['■ソウルの持ち主のネオドラゴンの攻撃でダメージを与えた時、ゲージかライフ＋1'],
+    },
+    'H-BT04/0102': {...hFightBoost('ネオドラゴン', () => [5000, 5000]), text: ['対抗 ／ 戦闘中のネオドラゴンの攻防＋5000']},
+    'H-BT04/0103': {
+      ...hBreak(p => opposing(p, 2), true),
+      can: p => G.turn !== p.i && monsters(p).some(t => t.soul.length) && opposing(p, 2).length,
+      preCast: async p =>
+        hEject(
+          p,
+          await pick(
+            p,
+            'ソウルを落とす',
+            monsters(p).filter(t => t.soul.length),
+          ),
+        ),
+      text: ['対抗 ／ 相手ターンに味方ソウル1枚で相手サイズ2以下を破壊'],
+    },
+    'H-BT04/0104': {
+      ...hUniq,
+      ...hOnceAct(
+        'ゲージ1で手札の竜装機をネオドラゴンのソウルへ',
+        p => p.gauge.length && p.hand.some(hPart) && monsters(p).some(hNeo),
+        async p => {
+          const x = await pick(p, '竜装機を選ぶ', p.hand.filter(hPart), true);
+          if (x) {
+            const t = await pick(p, 'ネオドラゴンを選ぶ', monsters(p).filter(hNeo));
+            if (t) hMove(p.hand, t.soul, x);
+          }
+        },
+        hFee(1),
+      ),
+    },
+    'H-BT04/0105': {onDefend: pierceOff, text: ['■攻撃された時、攻撃カードの貫通を無効化']},
+    'H-BT04/0106': {
+      ...hAttackShield('手札1枚を捨てファイターへの攻撃', p => G.battle.target === 'fighter'),
+      cost: {gauge: 2, discard: 1},
+      notNullified: true,
+    },
+    'H-BT04/0107': {
+      genericEquip: true,
+      cost: {discard: 1},
+      ...hUse('レストして相手にダメージ1', (p, c) => !c.rest, hAutoDamage(1), {pay: hRest}),
+    },
+    'H-BT04/0109': {
+      optionalJack: true,
+      teamShield: true,
+      text: ['ジャックナイフに重ねられる。相手の効果ダメージとアイテムの効果破壊を防ぐ。竜装機がソウルにあれば相手ターンの効果破壊も防ぐ'],
+    },
+    'H-BT04/0112': {
+      neoCounter: hDragonShield,
+      text: ['■【対抗】【起動】相手攻撃中にソウルの自身とゲージ1で攻撃無効。ジャックナイフならゲージ不要'],
+    },
+    'H-PP01/0001': hInterrupt(
+      'ゲージ1で単独攻撃を無効化されなくする',
+      (p, c) => p.gauge.length && !c.tm.notNullified,
+      async (p, c) => {
+        c.tm.notNullified = true;
+      },
+      hFee(1),
+    ),
+    'H-PP01/0002': {
+      onDestroyedAny: async p => hDistinctAreas(p, (await hMill(p, 3)).filter(hUnit)),
+      text: ['■破壊された時、山札の上3枚を落とし、その中のモンスター3枚までを別々のエリアに無料コール'],
+    },
+    'H-PP01/0003': {
+      cost: hDropSoul(2, 1, hSpell, true),
+      onDestroyedAny: hHeal(1),
+      text: ['魔法1枚までをソウルへ', '■破壊された時、ライフ＋1'],
+    },
+    'H-PP01/0004': {stayCost: {gauge: 2}, text: ['場を離れる代わりにゲージ2を払える']},
+    'H-PP01/0005': hEnter('相手モンスターかアイテムのソウルを1枚落として破壊', {
+      declare: p => pick(p, '相手カード', hEnemies(p)),
+      run: async (p, c, t) => {
+        if (t && areaOf(t)) {
+          await hEject(p, t);
+          await destroy(t);
+        }
+      },
+    }),
+    'H-PP01/0006': hUse(
+      'ゲージ2で山札からソウルへ1枚',
+      p => p.gauge.length >= 2,
+      async (p, c) => {
+        const t = await pick(p, 'ソウルに入れる', uniqueCards(p.deck));
+        if (areaOf(c)) hMove(p.deck, c.soul, t);
+        shuffle(p.deck);
+      },
+      {pay: hFee(2)},
+    ),
+    'H-PP01/0007': hTaken(
+      'ライフ＋1・相手にダメージ1',
+      async p => {
+        heal(p, 1);
+        await damage(foe(p), 1);
+      },
+      undefined,
+      true,
+    ),
+    'H-PP01/0008': {onEnter: hTopSoul, onAttack: hAutoDamage(1), text: ['■登場した時、山札からソウル＋1', '■攻撃した時、ダメージ1']},
+    'H-PP01/0009': hOnceEvent(
+      'afterCombat',
+      'バトル終了時、味方モンスターがいなければゲージ1でスタンドと打撃力＋1',
+      async (p, c) => {
+        if (await hConfirm(p, 'ゲージ1でスタンド？')) {
+          await pay(p, {gauge: 1});
+          c.rest = false;
+          hMod(c, 0, 0, 1);
+        }
+      },
+      p => !monsters(p).length && p.gauge.length,
+    ),
+    'H-PP01/0010': hAttackEvent(
+      'ライフ5以下なら手札を捨てダメージ2',
+      async p => {
+        if (await hDiscard(p, 1, () => true, true)) await damage(foe(p), 2);
+      },
+      p => p.life <= 5 && p.hand.length,
+    ),
+    'H-PP01/0011': {
+      sizeDown: hTotalSoul,
+      ...hAttackEvent('味方のソウル合計3枚以上なら2回攻撃。枚数分サイズ減少', hB3Double, p => hTotalSoul(p) >= 3),
+    },
+    'H-PP01/0012': hEnter('手札1枚を捨てて相手1枚を手札へ', async p => {
+      if (await hDiscard(p, 1, () => true, true)) await hBounce(await pick(p, '手札に戻す', hOpp(p)));
+    }),
+    'H-PP01/0013': hUse(
+      'ゲージ1でドロップの小型エンシェントを他の場所にサイズ0でコール',
+      p => p.gauge.length && p.drop.some(hSmallAncient),
+      async (p, c) => {
+        const t = await pick(p, 'コールする対象', p.drop.filter(hSmallAncient));
+        if (!t) return;
+        const slots = AREAS.filter(a => a !== areaOf(c) && !(a === 'center' && t.d.noCenter) && (!t.d.onlyArea || t.d.onlyArea === a));
+        if (slots.length)
+          await call(
+            p,
+            t,
+            await ask(
+              p,
+              'コールする場所',
+              slots.map(value => ({label: AN[value], value})),
+            ),
+            false,
+            p.drop,
+            {free: true, noRespond: true, zeroSize: true},
+          );
+      },
+      {pay: hFee(1)},
+    ),
+    'H-PP01/0014': hUse(
+      'ワイダーサカー1体を落とし小型をドロップからコール',
+      p => p.queen !== G.turnNo && monsters(p).some(hWider),
+      async p =>
+        hCallDrop(
+          p,
+          await pick(
+            p,
+            'コールする対象',
+            hFromDrop(p, t => hWider(t) && t.d.size <= 1),
+          ),
+        ),
+      {
+        pay: async p => {
+          p.queen = G.turnNo;
+          return hSpendField(p, hWider);
+        },
+      },
+    ),
+    'H-PP01/0015': {
+      onEnemyLoss: async (p, c, t, n) => {
+        if (n > 0) await damage(foe(p), n);
+      },
+      text: ['■相手モンスターが破壊された時、そのサイズ分のダメージ'],
+    },
+    'H-PP01/0016': {
+      ...hChoose(
+        p => monsters(foe(p)),
+        async (t, p, c) => {
+          const n = sizeOf(t);
+          if ((await destroy(t)) && n <= 2 && p.gauge.length && (await hConfirm(p, 'ゲージ1で手札に戻す？'))) {
+            await pay(p, {gauge: 1});
+            c.movedToHand = true;
+          }
+        },
+      ),
+      text: ['相手モンスターを破壊。サイズ2以下ならゲージ1で自身を回収'],
+    },
+    'H-PP01/0017': hOnceAct(
+      '相手の山札を1枚落とし、モンスターなら2回攻撃、魔法ならゲージ1で破壊',
+      () => true,
+      async (p, c) => {
+        const [x] = await hMill(foe(p), 1);
+        if (!x) return;
+        if (hUnit(x)) await hB3Double(p, c);
+        if (hSpell(x)) await hPayKill(p, hEnemies(p));
+      },
+    ),
+    'H-PP01/0018': {neoCounter: hForce, text: ['■【対抗】【起動】ゲージ1でソウルの持ち主の次の破壊を防ぐ（同名ターン1回）']},
+    'H-PP01/0019': hEnter('ドロップから五角を回収したら自分にダメージ1', async p => {
+      if (await hDropGet(p, hFiveMon)) await damage(p, 1);
+    }),
+    'H-PP01/0020': {cost: {damage: 1}, counter: true, play: hHeal(3), text: ['対抗 ／ 自分にダメージ1でライフ＋3']},
+    'H-PP01/0021': hBurst('onFoeSpell', () => true, '相手の魔法'),
+    'H-PP01/0022': {
+      ...hUse(
+        'ゲージ1で他のデュエルドラゴンのソウルへ。貫通付与',
+        (p, c) => p.gauge.length && hWith(p, c, hDuel),
+        async (p, c, t) => {
+          if (t && areaOf(t)) toZone(c, t.soul);
+        },
+        {
+          pay: hFee(1),
+          declare: (p, c) =>
+            pick(
+              p,
+              '対象',
+              fieldCards(p).filter(t => t !== c && hDuel(t)),
+            ),
+        },
+      ),
+      soulAura: (p, t) => (hDuel(t) ? {kw: ['貫通']} : null),
+    },
+    'H-PP01/0023': {
+      once: true,
+      play: async p => {
+        chargeTop(p, 1);
+        if (p.life <= 6) draw(p, 1);
+      },
+      text: ['ゲージ＋1。ライフ6以下でドロー1（ターン1回）'],
+    },
+    'H-PP01/0024': {
+      ...hUniq,
+      ...hOnceEvent('onHandGain', 'スタート以外で相手の手札が増えた時、相手は1枚捨てる', async p => hDiscard(foe(p), 1)),
+    },
+    'H-PP01/0025': hDestroyOnEnter(
+      p => monsters(foe(p)),
+      p => hCount(p, '忍法'),
+    ),
+    'H-PP01/0026': {
+      once: true,
+      play: async p => {
+        chargeTop(p, 1);
+        const n = hCount(p, '髑髏武者');
+        if (n >= 2) draw(p, 1);
+        if (n >= 3) heal(p, 1);
+      },
+      text: ['ゲージ＋1。髑髏武者2枚以上でドロー1、3枚以上でライフ＋1（ターン1回）'],
+    },
+    'H-PP01/0027': {callCan: hRager, ...hEnter('ゲージ＋1。サイズ3の怒羅魂頭が必要', hCharge(1))},
+    'H-PP01/0028': {
+      play: async p => {
+        if (hCount(p, '冒険者')) await hKillOne(p, hItems(foe(p)));
+        if (hCount(p, 'Dエネミー')) await hKillOne(p, foe(p).sets);
+        if (hCount(p, '魔王')) await hKillOne(p, monsters(foe(p)));
+      },
+      text: ['冒険者で相手アイテム、Dエネミーで魔法、魔王でモンスターを各1枚破壊'],
+    },
+    'H-PP01/0029': hEnter('山札のモンスター1枚までをドロップへ', async p => hDeckDrop(p, hUnit)),
+    'H-PP01/0030': hEnter('両者が挨拶するか選ぶ。挨拶で回復し手札1枚を捨て、しなければゲージ＋1', async p => {
+      for (const q of [p, foe(p)])
+        if (await hConfirm(q, '挨拶する？')) {
+          heal(q, 1);
+          await hDiscard(q, 1);
+        } else chargeTop(q, 1);
+    }),
+    'H-PP01/0031': hEnter(
+      '手札からならゲージ1で山札の同名1枚をコール',
+      async (p, c) => {
+        if (await hConfirm(p, 'ゲージ1を払う？')) {
+          await pay(p, {gauge: 1});
+          await hDeckCall(p, t => t.d.name === c.d.name);
+        }
+      },
+      (p, c) => c.enterHand && p.gauge.length,
+    ),
+    'H-PP01/0032': {
+      once: true,
+      can: p => p.hand.length >= 2,
+      play: async p => {
+        if (await hDiscard(p, 1)) await hDropGet(p, hRecoverZero, false);
+      },
+      text: ['手札1枚を捨ててサイズ0のモンスターを回収（ターン1回）'],
+    },
+    'H-PP01/0033': hEnter('ドロップの破壊1枚までを手札へ', async p => hDropGet(p, x => hAttr(x, '破壊'))),
+    'H-PP01/0034': {sneak: true, text: ['潜影']},
+    'H-PP01/0035': hInterrupt(
+      '場の自身に変身する',
+      (p, c) => !c.transformed && canPay(p, c.d.transformCost, c),
+      async (p, c) => {
+        if (areaOf(c)) await transformOnField(p, c);
+      },
+    ),
+    'H-PP01/0036': {
+      returnAfterBattle: true,
+      ...hEnter('ダークヒーローを捨て相手アイテムを破壊。バトル終了時に手札へ', async p => {
+        if (await hDiscard(p, 1, hDark, true)) await hKillOne(p, hItems(foe(p)));
+      }),
+    },
+    'H-PP01/0037': hOnKill('ドロップの竜装機1枚までをソウルへ', async (p, c) => {
+      const x = await pick(p, 'ソウルへ入れる竜装機', p.drop.filter(hPart), true);
+      if (x && areaOf(c) && hMove(p.drop, c.soul, x)) await hSoulJoined(p, c, x);
+    }),
+    'H-PP01/0039': hEnter(
+      '他に竜騎士がいればドロップから装備',
+      async p =>
+        hReviveItem(
+          p,
+          await pick(
+            p,
+            '装備するアイテム',
+            hFromDrop(p, t => t.d.type === 'item'),
+            true,
+          ),
+        ),
+      (p, c) => hWith(p, c, hIsKnight),
+    ),
+    'H-PP01/0040': {
+      ...hChoose(
+        p => fieldCards(p).filter(hIsKnight),
+        t => {
+          t.tm.notNullified = true;
+        },
+      ),
+      text: ['竜騎士1枚の単独攻撃は無効化されない'],
+    },
+    'H-PP01/0041': {
+      ...hPPMove,
+      burstKeys: ['onFoeEnter', 'onFoeMove'],
+      when: {...hPPMove.when, onFoeMove: (p, c) => p.used[c.uid] !== G.turnNo},
+      onFoeMove: hPPMove.onFoeEnter,
+    },
+    'H-PP01/0042': {
+      ...hFightBoost('デュエルドラゴン', () => [3000, 3000, '反撃']),
+      text: ['対抗 ／ 戦闘中のデュエルドラゴンに攻防＋3000・反撃'],
+    },
+    'H-PP01/0043': hOnKill('2回攻撃を得る', hB3Double),
+    'H-PP01/0044': hEnter(
+      '効果コールならゲージとライフ＋1',
+      async p => {
+        chargeTop(p, 1);
+        heal(p, 1);
+      },
+      (p, c) => c.enterEffect,
+    ),
+    'H-PP01/0045': hUnitSoul(
+      t => t.d.size >= 2 && hAttr(t, '72柱'),
+      {pow: 1000, def: 1000, kw: ['ソウルガード']},
+      'サイズ2以上の72柱のソウルへ。攻防＋1000とソウルガード',
+    ),
+    'H-PP01/0046': {
+      counter: true,
+      discount72: true,
+      play: async p => hClear(monsters(foe(p))),
+      text: ['対抗 ／ 72柱の枚数分ゲージ軽減。相手モンスター全破壊'],
+    },
+    'H-PP01/0047': {dieAtTurnEnd: true, ...hEnter('相手のゲージを1枚落とす。ターン終了時に破壊', async p => hDropGauge(foe(p)))},
+    'H-PP01/0049': {katanaDiscount: true, text: ['手札のサイズ2以上のカタナワールドのコールコストをゲージ1軽減']},
+    'H-PP01/0050': {
+      counter: true,
+      ...hRecover(hWaterSmall),
+      can: p => G.brokenOwner === p && p.drop.some(hWaterSmall),
+      text: ['対抗 ／ 味方破壊時に水かサイズ1以下のモンスターを回収'],
+    },
+    'H-PP01/0051': hInterrupt(
+      '自分の攻撃フェイズに味方1体を破壊して攻撃力＋5000',
+      p => p.i === G.turn && G.phase === 'attack' && monsters(p).length,
+      async (p, c) => {
+        if (await hKillOne(p, monsters(p))) hMod(c, 5000);
+      },
+    ),
+    'H-PP01/0052': exchangeHand,
+    'H-PP01/0053': {
+      counter: true,
+      can: size3,
+      play: async p => {
+        p.damageCut = {n: 3};
+      },
+      text: ['対抗 ／ サイズ3がいれば次のダメージを3軽減'],
+    },
+    'H-PP01/0054': hOnceAct(
+      'ライフ1で相手にダメージ1',
+      p => p.life > 1,
+      hAutoDamage(1),
+      async p => payLife(p, 1),
+    ),
+    'H-PP01/0055': hAttackEvent(
+      '冒険者装備で貫通、2枚装備なら2回攻撃',
+      async (p, c) => hMod(c, 0, 0, 0, '貫通', ...(hItems(p).length >= 2 ? ['2回攻撃'] : [])),
+      p => hHasItem(p, '冒険者'),
+    ),
+    'H-PP01/0056': hUnitSoul(t => hAttr(t, 'Dエネミー'), {pow: 3000}, 'Dエネミーのソウルへ。攻撃力＋3000'),
+    'H-PP01/0057': hAllyBuff('Dエネミー', 1000, 1000, 0, '反撃'),
+    'H-PP01/0059': {centerWider: true, reduceNonAttack: true, text: ['中央がワイダーサカーでも攻撃可能。攻撃以外のダメージを1軽減']},
+    'H-PP01/0060': {
+      counter: true,
+      once: true,
+      play: async p => {
+        chargeTop(p, 3);
+        p.emptyGauge = G.turnNo;
+      },
+      text: ['対抗 ／ ゲージ＋3。ターン終了時にゲージを全て落とす（ターン1回）'],
+    },
+    'H-PP01/0061': {
+      counter: true,
+      ...hChoose(
+        p => battling().filter(t => t.owner === p.i && hUnit(t)),
+        t => {
+          t.bm.def = (t.bm.def || 0) + val(t, 'pow');
+        },
+      ),
+      text: ['対抗 ／ 戦闘中の味方の攻撃力分、防御力増加'],
+    },
+    'H-PP01/0062': hAfterDeath,
+    'H-PP01/0063': {
+      onDiscard: async p => {
+        if (await hConfirm(p, '自分のゲージを増やす？（いいえで相手ゲージ除去）')) chargeTop(p, 1);
+        else hDropGauge(foe(p));
+      },
+      when: {afterCombat: p => hHasItem(p, 'ダークヒーロー')},
+      afterCombat: async (p, c) => toZone(c, p.hand),
+      text: ['■捨てられた時、ゲージ＋1か相手ゲージを1枚除去', '■バトル終了時にダークヒーロー装備なら手札へ'],
+    },
+    'H-PP01/0065': {
+      ...hBreak(p => monsters(foe(p)), true),
+      can: p => G.leftOwner === p && monsters(foe(p)).length,
+      text: ['対抗 ／ 攻撃フェイズ中の味方退場時、相手モンスターを破壊'],
+    },
+    'H-PP01/0067': {
+      counter: true,
+      can: p => hFoeTarget(p) && sizeOf(G.battle.target) <= 2 && !G.battle.target.soul.length,
+      declare: () => G.battle?.target,
+      play: async (p, c, t) => {
+        if (t && t !== 'fighter') await hBounce(t);
+        chargeTop(p, 1);
+      },
+      text: ['対抗 ／ 攻撃されたソウルのない小型を手札へ戻しゲージ＋1'],
+    },
+    'H-PP01/0068': {play: async p => chargeTop(p, monsters(p).length), text: ['自分のモンスター数だけゲージを増やす']},
+    'PR/0170': {auraAll: (p, t) => (G.saturday && monsters(p).includes(t) ? {pow: 100} : null), text: ['土曜は味方モンスターの攻撃力＋100']},
+    'PR/0172': {onlyArea: 'center', cost: {gauge: 1, soul: {from: 'hand', max: 1}}, text: ['センター限定。手札1枚をソウルへ']},
+    'PR/0173': hCond('ソウル2枚以上で攻撃力＋2000・打撃力＋1', (p, c) => c.soul.length >= 2, {pow: 2000, crit: 1}),
+    'PR/0174': {
+      when: {onSoulKill: (p, c, t) => hNeo(t)},
+      onSoulKill: hAutoDamage(1),
+      text: ['■ソウルの持ち主のネオドラゴンが攻撃で破壊した時、ダメージ1'],
+    },
+    'PR/0175': {...hRecover(t => hNeo(t) && isBuddyMonster(G.p[t.owner], t)), once: true, text: ['ネオドラゴンのバディを回収（ターン1回）']},
+    'PR/0176': hInterrupt(
+      'ブレイブマシンを捨て次のダメージを2軽減',
+      p => p.grandWall !== G.turnNo && p.hand.some(hMachine),
+      async p => {
+        p.damageCut = {n: 2};
+      },
+      async p => {
+        p.grandWall = G.turnNo;
+        await hDiscardOne(p, hMachine);
+      },
+    ),
+    'PR/0177': hOnceEvent(
+      'onAttack',
+      '拳と連携攻撃した時、その拳に2回攻撃',
+      async (p, c, atk) => hMod(await pick(p, '強化する拳', hFistLink(p, atk)), 0, 0, 0, '2回攻撃'),
+      (p, c, atk) => atk.length > 1 && hFistLink(p, atk).length,
+    ),
+    'PR/0179': hUse(
+      'ワイダーサカーとゲージ1でドロー2',
+      p => p.eyeTurn !== G.turnNo && p.gauge.length && p.hand.some(t => hAttr(t, 'ワイダーサカー')),
+      hDraw(2),
+      {
+        pay: async p => {
+          p.eyeTurn = G.turnNo;
+          await pay(p, {gauge: 1, discardAttr: 'ワイダーサカー'});
+        },
+      },
+    ),
+    'PR/0180': hOnceAct(
+      '手札1枚を捨てドロップの竜装機をソウルへ',
+      p => p.hand.length,
+      async (p, c) => {
+        const t = await pick(p, '竜装機を選ぶ', p.drop.filter(hPart));
+        if (t && areaOf(c) && hMove(p.drop, c.soul, t)) await hSoulJoined(p, c, t);
+      },
+      p => hDiscard(p, 1),
+    ),
+    'PR/0181': {
+      once: true,
+      play: async p => {
+        const t = await pick(p, '竜装機を選ぶ', p.deck.filter(hPart), true);
+        if (t) {
+          if (await hConfirm(p, 'ゲージへ？（いいえでドロップ）')) {
+            hMove(p.deck, p.gauge, t);
+            hGaugeAdded(p);
+          } else hMove(p.deck, p.drop, t);
+        }
+        shuffle(p.deck);
+      },
+      text: ['山札の竜装機1枚までをゲージかドロップへ（ターン1回）'],
+    },
+    'PR/0186': {onJoinNeo: hCharge(1), text: ['■場かドロップからネオドラゴンのソウルに入った時、ゲージ＋1']},
+    'PR/0187': {sneak: true, ...hBurst('onEnemyLoss', (t, p) => G.turn === p.i, '自分のターンに相手モンスター破壊')},
+    'PR/0188': {
+      can: p => p.life <= 6,
+      play: async p => {
+        const ts = await hPickN(p, 'ブレイブマシンを回収', p.drop.filter(hMon('ブレイブマシン')), 2);
+        addFromDrop(p, ts);
+        if (ts.length === 2) await hDiscard(p, 1);
+      },
+      text: ['ライフ6以下でブレイブマシンを2体まで回収。2枚なら手札1枚を捨てる'],
+    },
+    'PR/0190': hEnter('山札からソウルへ1枚', async (p, c) => {
+      const t = await pick(p, 'ソウルに入れる', uniqueCards(p.deck));
+      if (areaOf(c)) hMove(p.deck, c.soul, t);
+      shuffle(p.deck);
+    }),
+    'PR/0191': {cost: hDropSoul(1, 1, () => true), text: ['ドロップ1枚をソウルへ']},
+    'PR/0192': {
+      can: hWeapon,
+      play: async p => {
+        chargeTop(p, 2);
+        heal(p, 1);
+      },
+      text: ['武器装備中にゲージ＋2・ライフ＋1'],
+    },
+    'PR/0193': {cost: hHyakkiCall, ...hBurst('onFoeEnter', () => true, '相手モンスターの登場')},
+    'PR/0195': hTaken('ライフ＋1', hHeal(1), undefined, true),
+    'PR/0196': {
+      ...hHandDrop('自身を捨てゲージ2で相手のアイテムを破壊', p => p.gauge.length >= 2 && foe(p).field.item, hDiscardFee(2), hPRBreak),
+      ...hHandAction(
+        '相手攻撃フェイズは自身とゲージ3で相手装備破壊',
+        p => G.phase === 'attack' && p.i !== G.turn && p.gauge.length >= 3 && foe(p).field.item,
+        hPRBreak,
+        hDiscardFee(3),
+      ),
+    },
+    'PR/0197': {counter: true, play: hCharge(2), text: ['対抗 ／ ゲージ＋2']},
+    'PR/0198': {
+      ...hChoose(
+        p => fieldCards(p).filter(t => hAttr(t, '武装騎竜')),
+        t => hMod(t, 3000, 0, 0, '貫通'),
+      ),
+      text: ['武装騎竜に攻撃力＋3000と貫通'],
+    },
+    'PR/0199': {
+      allFlags: true,
+      counter: true,
+      can: p => opposing(p, 2).length || (p.i === G.turn && G.phase === 'main' && !G.battle && !G.resp),
+      declare: async p => {
+        if (
+          p.i === G.turn &&
+          G.phase === 'main' &&
+          !G.battle &&
+          !G.resp &&
+          (!opposing(p, 2).length || (await hConfirm(p, '角王を探す？（いいえでレスト）')))
+        )
+          return 'king';
+        return pick(p, 'レストする対象', opposing(p, 2));
+      },
+      play: async (p, c, t) => {
+        if (t === 'king') await searchDeck(p, x => hUnit(x) && x.d.kw.includes('角王'), '角王を選ぶ', true);
+        else if (t && areaOf(t)) t.rest = true;
+      },
+      text: ['全フラッグ対応。山札から角王を手札へ、または対抗で相手サイズ2以下をレスト'],
+    },
+    'PR/0200': hCond(
+      '変身中で指定のドラムがいるかライフ6以下なら貫通',
+      (p, c) => c.transformed && (p.life <= 6 || monsters(p).some(t => hNamed(t, 'プリンで幸せ ドラム'))),
+      {kw: ['貫通']},
+    ),
+    'PR/0201': {
+      when: {onEnter: p => !p.field.item, onAttack: p => fieldCards(p).some(t => hNamed(t, '牙王'))},
+      onEnter: async p => {
+        const t = await pick(
+          p,
+          '変身するカード',
+          p.drop.filter(x => x.d.transform && canPay(p, x.d.transformCost, x)),
+        );
+        if (t) await transformFromDrop(p, t);
+      },
+      onAttack: hHeal(1),
+      text: ['■登場した時、未装備ならドロップから変身', '■攻撃した時、牙王がいればライフ＋1'],
+    },
+    'PR/0202': hAttackEvent('自身を破壊か自分にダメージ1', async (p, c) => {
+      if (await hConfirm(p, '自身を破壊？')) await destroy(c);
+      else await damage(p, 1);
+    }),
+    'PR/0204': {
+      when: {onEnter: hPRReady, onTaken: hPRReady},
+      onEnter: hPRBreakOnce,
+      onTaken: hPRBreakOnce,
+      text: ['■登場した時かダメージを受けた時、相手アイテムを破壊（ターン1回）'],
+    },
+    'PR/0206': {
+      cost: hDropSoul(2, 1, () => true),
+      ...hCond('ソウル2枚以上で攻撃力＋2000・貫通', (p, c) => c.soul.length >= 2, {pow: 2000, kw: ['貫通']}),
+    },
+    'PR/0207': {
+      redirectAttack: true,
+      ...hOnceAct(
+        'ライフ1で貫通と2回攻撃。相手の攻撃を引き受ける',
+        p => p.life > 1,
+        async (p, c) => hMod(c, 0, 0, 0, '貫通', '2回攻撃'),
+        async p => payLife(p, 1),
+      ),
+    },
+    'PR/0208': {
+      burstKeys: ['onEnemyAttack'],
+      when: {onEnemyAttack: hAttackMine},
+      onEnemyAttack: async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        if (!(await hConfirm(p, '山札1枚を落とす？'))) return;
+        const [x] = await hMill(p, 1);
+        if (x) await damage(hSpell(x) ? p : foe(p), x.d.type === 'impact' ? 3 : 1);
+      },
+      text: ['■爆雷 ／ 相手モンスターが攻撃した時に山札1枚を落とす。魔法なら自分に1、必殺技なら相手に3、他は相手に1（ターン1回）'],
+    },
+    'PR/0209': hEnter('手札を1枚捨てて同名以外のモンスターを回収', async (p, c) => {
+      if (await hDiscard(p, 1, () => true, true)) await hDropGet(p, x => hUnit(x) && x.d.name !== c.d.name, false);
+    }),
+    'PR/0210': hAttackEvent('ドロップ1枚をソウルへ', async (p, c) => {
+      if (areaOf(c)) hMove(p.drop, c.soul, await pick(p, 'ソウルに入れる', p.drop));
+    }),
+    'PR/0211': hInterrupt(
+      '相手のモンスターを破壊して自分にダメージ2',
+      (p, c) => p.used[c.uid] !== G.turnNo && monsters(foe(p)).length,
+      async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        await hKillOne(p, monsters(foe(p)));
+        if (!G.over) await damage(p, 2);
+      },
+    ),
+    'PR/0212': {
+      counter: true,
+      once: true,
+      can: p => G.turn !== p.i && monsters(p).some(hNeo) && p.drop.some(hPart),
+      play: hNeoPart,
+      text: ['対抗 ／ 相手ターンにドロップの竜装機をネオドラゴンのソウルへ（ターン1回）'],
+    },
+    'PR/0220': {
+      optionalNeo: true,
+      ...hCond('サイズ2以上のネオドラゴンに重ねられる。ソウルの竜装機で攻防＋2000・打撃力＋1', (p, c) => c.soul.some(hPart), {
+        pow: 2000,
+        def: 2000,
+        crit: 1,
+      }),
+    },
+    'PR/0222': {text: ['記念カード ／ 追加効果なし']},
+    'PR/0223': {
+      unlimited: true,
+      soulAura: (p, t, c) => {
+        if (!hNeo(t)) return null;
+        const n = p.drop.filter(x => x.d.name === c.d.name).length;
+        return n >= 2 ? {pow: 1000 * n, kw: ['移動', '貫通']} : {pow: 1000};
+      },
+      text: ['枚数制限なし。ネオドラゴンのソウルで攻撃力＋1000。ドロップに同名2枚以上なら枚数×1000と移動・貫通'],
+    },
+    'PR/0225': {
+      cost: hHyakkiCall,
+      burstKeys: ['onEnemyAttack'],
+      when: {onEnemyAttack: hAttackMine},
+      onEnemyAttack: async (p, c) => {
+        p.used[c.uid] = G.turnNo;
+        await damage(foe(p), 1);
+      },
+      text: ['■爆雷 ／ 相手モンスターが攻撃した時、ダメージ1（ターン1回）'],
+    },
+  };
+  const hundred = typeof process !== 'undefined' && process.versions?.node ? require('../cards-hundred.json').cards : [];
+  for (const c of hundred) {
+    if (D[c.no] || c.no !== c.engineNo) continue;
+    const {name, type, world, size, pow, crit, def: defense, kw, cost, text, requiresRule} = c;
+    const lifelink = kw.find(k => k.startsWith('ライフリンク'));
+    def(c.no, {
+      name,
+      type,
+      world,
+      size,
+      pow,
+      crit,
+      def: defense,
+      attr: c.attrs,
+      kw,
+      cost,
+      ...c.traits,
+      lifelink: Number(lifelink?.replace('ライフリンク', '')) || 0,
+      ...(kw.includes('装備変更') ? {equipChange: true} : {}),
+      text: requiresRule ? [...text, '固有効果は未対応'] : text,
+      ...(kw.includes('星合体') ? {acts: starFusion} : {}),
+      ...(c.burst ? burst(...c.burst) : {}),
+      ...(hPlays[c.no] || ((type === 'spell' || type === 'impact') && requiresRule ? {can: () => false} : {})),
+    });
+    const d = D[c.no];
+    const fee = d.cost;
+    const costs = [
+      fee.gauge && 'ゲージ' + fee.gauge,
+      fee.life && 'ライフ' + fee.life,
+      fee.damage && '自分にダメージ' + fee.damage,
+      fee.discard && '手札' + fee.discard + '枚',
+      fee.discardAttr && fee.discardAttr + 'を捨てる',
+      fee.sacrifice && '味方' + fee.sacrifice + '体をドロップ',
+      fee.soul?.from === 'deckTop' && '山札からソウル＋' + fee.soul.max,
+    ].filter(Boolean);
+    const details = [
+      costs.length && 'コスト　' + costs.join('・'),
+      kw.join('・'),
+      d.noCenter && 'センター不可',
+      d.transformCost?.gauge && '変身 ゲージ' + d.transformCost.gauge,
+      d.rideCost?.gauge && '搭乗 ゲージ' + d.rideCost.gauge,
+      d.transformCost?.life && '変身 ライフ' + d.transformCost.life,
+      d.rideCost?.life && '搭乗 ライフ' + d.rideCost.life,
+    ];
+    if (d.text !== text) details.push(...d.text);
+    else
+      details.push(
+        ...text.filter(
+          t => !t.startsWith('ゲージ −') && !t.startsWith('ライフ −') && !t.startsWith('山札からソウル') && !kw.some(k => t.includes(k)),
+        ),
+      );
+    d.text = [...new Set(details.filter(Boolean))];
+  }
+  for (const c of hundred) if (!D[c.no] && D[c.engineNo]) D[c.no] = {...D[c.engineNo], id: c.no};
+
   // 「このカードは無効化されず」と書かれた必殺技は、無効化されない（公式Q158）
   for (const d of Object.values(D))
     if (Array.isArray(d.text) && d.text.some(t => String(t).includes('このカードは無効化されず'))) d.notNullified = true;
@@ -5999,6 +11696,14 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       log(`${p.name} はカードの効果で引けない（ディスターブハンド）`);
       return;
     }
+    if(n>0&&p.deck.length)hHandGain(p);
+    if(n>0&&p.deck.length&&G.phase!=='deck'&&hReactive(foe(p),'onFoeDraw').length)(G.drawTriggers||=[]).push({owner:foe(p).i,foeDraw:true});
+    if(n>0 && p.deck.length && !G.naturalDraw && G.phase!=='deck'){
+      for(const s of p.sets)if(s.d.onEffectDraw && p.used[s.uid]!==G.turnNo && !abilityOff(s)){
+        p.used[s.uid]=G.turnNo;
+        (G.drawTriggers ||= []).push(s);
+      }
+    }
     for (let k = 0; k < n && p.deck.length; k++) { const c = p.deck.shift(); delete c.known; p.hand.push(c); }
     check();
   }
@@ -6006,7 +11711,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // 戻り値は実際にダメージを与えたか（０に減らした時は false。「ダメージを与えた時」の能力は発動しない）
   // fromAttack: 攻撃によるダメージか（飛竜の盾は攻撃によるダメージだけ軽減できる）
   async function damage(p, n, fixed, fromAttack, pierce, deferCheck) {
+    if(!fromAttack&&G.casting.at(-1)?.p===foe(p)&&hTeamProtection(p))return false;
     const battle = G.battle;
+    if(!fromAttack && foe(p).spiritBonus && G.casting.at(-1)?.text?.some(t=>t.includes('霊撃'))) n+=foe(p).spiritBonus;
     // 解決前に構えた軽減（黒竜の盾・飛竜の盾・チェレックス！）を使い切る。減らないダメージでは使わない
     if (p.damageShield) {
       const shield = p.damageShield;
@@ -6033,6 +11740,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       log(`${p.name}：チェレックス！のライフ＋１（ダメージは減らせない）`); heal(p, 1);
     }
     // ゴルドリッター：連携攻撃で受けるダメージは２になる（装備している側だけ）
+    if(!fixed && fromAttack && p.noAttackDamage===G.turnNo)return false;
     if (fromAttack && G.battle && G.battle.def === p
       && G.battle.atk.filter(areaOf).length >= 2 && p.field.item && p.field.item.id === 'BT04/0002') {
       if (n !== 2) log(`${p.name}：${p.field.item.d.name}で連携攻撃のダメージは２`);
@@ -6040,6 +11748,12 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     // アミーゴ★タカタ：相手のターン中、２以上のダメージを１減らす。
     // 公式Q686：軽減カードより先に適用できる（4ダメージ→タコスで3→軽減3で0）
+    if(p.invincible===G.turnNo)return false;
+    if(!fixed&&n>=3&&fieldCards(p).some(t=>t.d.cutThree))n--;
+    if(!fixed)for(const x of fieldCards(p))if(n>0&&x.d.payReduce&&p.gauge.length&&!abilityOff(x)&&await hConfirm(p,'ゲージ1でダメージを1減らす？')){
+      await ability(p,x,()=>pay(p,{gauge:1}),x.d.text);n--;
+    }
+    if(!fixed&&fromAttack&&p.field.item?.d.capAttack)n=Math.min(n,p.field.item.d.capAttack);
     if (!fixed && G.turn !== p.i && n >= 2 && fieldCards(p).some(x => x.d.tacoReduce)) {
       n -= 1; log(`${p.name}：めちゃ痛タコス！でダメージを１減らした`);
     }
@@ -6067,10 +11781,40 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // 神武装 アイギス：攻撃以外のダメージを１減らす
     if (!fromAttack && p.field.item && p.field.item.d.reduceNonAttack && n > 0) n = Math.max(0, n - 1);
     if (n <= 0) { log(`${p.name} はダメージを受けなかった`); return false; }
-    p.life = Math.max(0, p.life - n); log(`${p.name} に ${n} ダメージ（ライフ ${p.life}）`); fx('damage', String(n), {to: p.i});
+    if(n>=p.life&&!G.lethal&&p.lifeGuard!==G.turnNo&&p.hand.some(t=>t.d.lastChance)){
+      G.lethal=p;
+      try{
+        const t=await pick(p,'ライフ0になる時の対抗',p.hand.filter(t=>t.d.lastChance&&canUse(p,t)),true);
+        if(t)await useCard(p,t);
+      }finally{delete G.lethal;}
+    }
+    if(n>=p.life&&p.lifeGuard!==G.turnNo)for(const t of monsters(p))if(t.d.bond&&t.soul.length){
+      let saved=false;
+      await ability(p,t,async()=>{if(await hConfirm(p,'ソウル1枚でライフ1を残す？')){await hEject(p,t);saved=true;}},abilityText(t,/ライフ0/));
+      if(saved){p.lifeGuard=G.turnNo;break;}
+    }
+    let rescued=false;
+    if(n>=p.life&&p.lifeGuard!==G.turnNo&&G.turn!==p.i&&p.gauge.length>=3&&p.hand.some(x=>x.d.rescueCall)){
+      const t=await pick(p,'ライフが0になる前にゲージ3でコール？',p.hand.filter(x=>x.d.rescueCall),true);
+      if(t){
+        const area=await askCallArea(p,t);
+        if(area){
+          p.rescuing=true;p.life=1;p.invincible=G.turnNo;
+          try{await call(p,t,area,false,p.hand,{noRespond:true});}finally{delete p.rescuing;}
+          rescued=true;
+        }
+      }
+    }
+    if(!rescued)p.life = Math.max(0, p.life - n); log(`${p.name} に ${n} ダメージ（ライフ ${p.life}）`); fx('damage', String(n), {to: p.i});
+    if(!p.life && p.escapeHit===G.turnNo){
+      delete p.escapeHit;
+      p.life=1;
+      for(const x of [...p.hand])await discardHand(p,x);
+      await damage(foe(p),2);
+    }
     // ドラゴン・ハート：そのターン中、次に必殺技でライフが０になるならライフは１になる
     if (p.life === 0 && p.lifeGuard === G.turnNo) {
-      p.lifeGuard = null; p.life = 1; log(`${p.name}：ドラゴン・ハートでライフは１になった！`);
+      p.lifeGuard = null; p.life = 1; log(`${p.name}：ライフは１になった！`);
     }
     // ライフが０になるなら発動する復活能力。アイテムの「奇跡の復活」→【設置】の「その身を砕き、我を支えよ」の順
     if (p.life === 0) {
@@ -6084,6 +11828,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
         }, abilityText(it, /復活/));
       }
       // 公式Q46：設置が2枚あれば、1枚目でライフが2になっても2枚目も発動する
+      for(const s of [...p.sets])if(s.d.saveRide&&hRiding(p))await ability(p,s,async()=>{
+        if(await destroy(p.field.item)){p.life=1;await destroy(s);}
+      },abilityText(s,/復活/));
       for (const s of [...p.sets].filter(x => x.d.reviveSet)) {
         if (!p.sets.includes(s)) continue;
         await ability(p, s, async () => {
@@ -6104,10 +11851,16 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     // 超竜剣 ドラゴエターナルなどの「武器でダメージを与えたターン」を覚える
     if (!pierce && battle && battle.atk.some(x => x.d.attr.includes('武器'))) G.p[battle.atk[0].owner].weaponHitTurn = G.turnNo;
+    if(!G.over&&p.life>0)await later(p,()=>hReact(p,'onTaken',/ダメージを受けた時/,n,!!fromAttack));
+    const source=G.casting.at(-1);
+    if(!G.over&&!fromAttack&&source?.p===foe(p)){
+      await hReact(foe(p),'onEffectHit',/ダメージを与えた時/);
+      if(source.text?.some(t=>t.includes('爆雷')))await hReact(foe(p),'onBurstHit',/爆雷/);
+    }
     // 「君のカードが相手にダメージを与えた時」の【対抗】タイミング（オゥバースタンド！）
     if (!G.over && !battle && G.turn === foe(p).i) {
       const prev = timing;
-      timing = {kind: 'damage', phase: 'after', p, n, fromAttack: !!fromAttack, dealtBy: foe(p)};
+      timing = {kind: 'damage', phase: 'after', p, n, fromAttack: !!fromAttack, dealtBy: foe(p),master:source?.c&&hMaster(source.c)};
       try {
         // 公式Q480：1回のダメージで複数枚使える
         for (let f; !G.over && (f = await askCounter(foe(p), '対抗を使うかを決めよう！（ダメージを与えた時）'));) await f();
@@ -6118,7 +11871,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // 公式Q294：1回のダメージで何枚でも使える。バトル中のダメージは「バトルの後」にまとめて聞く
     if (!G.over && !battle) {
       const prev = timing;
-      timing = {kind: 'damage', phase: 'after', p, n, fromAttack: !!fromAttack};
+      timing = {kind: 'damage', phase: 'after', p, n, fromAttack: !!fromAttack,dealtBy:source?.p};
       try {
         for (let f; !G.over && (f = await askCounter(p, '対抗を使うかを決めよう！（ダメージを受けた時）'));) await f();
       } finally { timing = prev; }
@@ -6160,7 +11913,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // 破壊されたら true を返す。逆鱗・ドラゴン・バリアー・ソウルガードなどで場に残っても、破壊はされたので true（『貫通』の判定に使う）
   async function destroy(c, ctx = {}) {
     if (!c || !areaOf(c)) return false;
-    if (c.d.undestroyable) { log(`${c.d.name} は破壊されない`); return false; }
+    if(G.p[c.owner].safeSides===G.turnNo&&['left','right'].includes(areaOf(c)))return false;
+    if(c.tm.indestructible)return false;
+    if(ctx.by && c.d.rightWider && areaOf(c)!=='right' && hAttr(G.p[c.owner].field.right,'ワイダーサカー'))return false;
+    if (c.d.undestroyable || throneGuard(c) || (['left','right'].includes(areaOf(c)) && hAttr(c,'星') && fieldCards(G.p[c.owner]).some(x=>x.d.guardStars && !abilityOff(x)))) { log(`${c.d.name} は破壊されない`); return false; }
     // 不滅剣 デュランダル：相手のカードの効果では破壊されない（攻撃による破壊は受ける）
     if ((c.d.effectImmune || c.tm.effectImmune) && !ctx.by && G.casting.at(-1)?.p !== G.p[c.owner]) { log(`${c.d.name} は効果では破壊されない`); return false; }
     // 堕威万竜王 エバーロック：お互いの場にモンスターがいれば効果で破壊されない
@@ -6176,6 +11932,12 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const byMonster = G.casting.at(-1)?.c.d.type === 'monster';
     // 「モンスターの効果で破壊された時」の判定。攻撃でも、ターン終了時のルール破壊でもないとき
     const effectKill = !ctx.by && (ctx.effect != null ? ctx.effect : (G.effectDepth || 0) > 0);
+    if(effectKill&&G.casting.at(-1)?.p!==p&&(c.d.foeProof||hProtectedDead(p,c)||c.d.buddyProof&&isBuddyMonster(p,c)||
+      c.d.teamShield&&p.i!==G.turn&&c.soul.some(hPart)||hItems(p).includes(c)&&hTeamProtection(p)))return false;
+    if(hUnit(c)&&sizeOf(c)===3){
+      const s=monsters(p).find(t=>t!==c&&t.d.saveBig);
+      if(s&&await hConfirm(p,'代わりに'+s.d.name+'をドロップ？')){await ability(p,s,()=>toDrop(s),s.d.text);return false;}
+    }
     // ドラゴニック・フォースフィールド：そのターン中、レフトとライトのモンスターは破壊されない
     if (p.shieldSides === G.turnNo && (area === 'left' || area === 'right')) { log(`${c.d.name} は破壊されない`); return false; }
     // ナノマシン忍者 月影：手札のモンスター以外のカードを捨てて場に残せる
@@ -6191,13 +11953,36 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       }
     }
     // 「破壊された時」に誘発する設置カード（ナザロの温泉宿・モンスター討伐！）。ソウルガードなどで場に残っても破壊されたので誘発する
+    const lostSize=sizeOf(c);
+    const rewardId=c.tm.reward;
     const killed = async () => {
+      if(ctx.by&&c.d.onBattleDestroyed)await autoFire(p,c,'onBattleDestroyed',abilityText(c,/破壊された時/));
+      if(hSkull(c)){p.skulls=p.skullTurn===G.turnNo?p.skulls+1:1;p.skullTurn=G.turnNo;}
+      if(hKnight(c)&&!G.over){
+        const prev=G.knightBroken;G.knightBroken=p;
+        try{const f=await askCounter(p,'騎士が破壊された時の対抗');if(f)await f();}finally{G.knightBroken=prev;}
+      }
+      if(hUnit(c)&&!c.transformed){
+        p.brokenCount=p.brokenTurn===G.turnNo?p.brokenCount+1:1;p.brokenTurn=G.turnNo;
+        const q=foe(p);
+        if(!G.over)await hReact(q,'onEnemyLoss',/破壊された時/,c,lostSize);
+        if((ctx.by||G.casting.at(-1)?.p===q)&&!G.over)await hReact(q,'onFoeBroken',/破壊した時/,c);
+        if(rewardId){const x=q.drop.find(t=>t.uid===rewardId);if(x&&!G.over)await ability(q,x,()=>{draw(q,1);heal(q,1);},abilityText(x,/破壊された時/));}
+        if(!G.over&&(fieldCards(p).some(hEither('魔術師'))||p.sets.some(t=>t.d.soulUse==='秘剣')||p.hand.some(t=>t.id==='H-PP01/0050'))){
+          const prev=G.brokenOwner;G.brokenOwner=p;
+          try{const f=await askCounter(p,'味方が破壊された時の対抗');if(f)await f();}finally{G.brokenOwner=prev;}
+        }
+        if(hDark(c)&&c.d.size<=1&&!G.over){
+          const prev=G.darkBroken;G.darkBroken=p;
+          try{const f=await askCounter(p,'ダークヒーローが破壊された時の対抗');if(f)await f();}finally{G.darkBroken=prev;}
+        }
+      }
+      if (c.d.type === 'monster') for (const s of [...p.sets]) if (s.d.onOwnDestroyed) await autoFire(p,s,'onOwnDestroyed',abilityText(s,/破壊された時/),c);
       if (!ctx.by || c.d.type !== 'monster') return;
       const a = foe(p);
+      if (ctx.by.some(x=>hAttr(x,'ヒーロー'))) a.heroKills=(a.heroKills||0)+1;
       if (ctx.by.some(isAdv)) for (const s of [...a.sets]) if (s.d.onFoeKilled) await later(a, () => setAbility(a, s, 'onFoeKilled', /破壊された時/));
       if (isAdv(c)) for (const s of [...p.sets]) if (s.d.onOwnKilled) await later(p, () => setAbility(p, s, 'onOwnKilled', /破壊された時/));
-      // 自分のモンスターが破壊された時に誘発する【設置】（ブラック・アジェンダ）。原因を問わない
-      if (c.d.type === 'monster') for (const s of [...p.sets]) if (s.d.onOwnDestroyed) await autoFire(p, s, 'onOwnDestroyed', abilityText(s, /破壊された時/), c);
     };
     // 破壊されたモンスター自身・自分の場のカードが誘発する能力。ソウルガードなどで場に残っても「破壊された」ので誘発する
     const destroyedAbilities = async () => {
@@ -6214,6 +11999,20 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
         await autoFire(p, it, 'onMonsterDestroyed', abilityText(it, /破壊された時/));
       }
     };
+    if(c===p.field.item && hFist(p)){
+      const s=p.sets.find(t=>t.d.saveFist && !abilityOff(t));
+      if(s && await hConfirm(p,s.d.name+'をドロップして拳を手札に戻す？')){
+        await ability(p,s,async()=>{toDrop(s);toZone(c,p.hand);},s.d.text);
+        return true;
+      }
+    }
+    if(c.d.world==='ダンジョンワールド' && sizeOf(c)===3 && areaOf(c)){
+      const protector=monsters(p).find(x=>x!==c && x.d.saveDungeon && !abilityOff(x));
+      if(protector && await hConfirm(p,protector.d.name+'をドロップして場に残す？')){
+        await ability(p,protector,async()=>toDrop(protector),protector.d.text);
+        await killed(); return true;
+      }
+    }
     // 「場に残せる」は残さないことも選べる。「場に残し」（逆鱗）は選べない
     const keep = name => ask(p, `${name}：場に残す？`, [{label: '残す', value: true}, {label: '残さない', value: false}], false, c);
     const stay = c.tm.stay;
@@ -6242,6 +12041,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (c.d.centerAttackImmune && area === 'center' && ctx.by
       && monsters(p).some(x => x !== c && x.d.attr.includes('アースガルド'))) { log(`${c.d.name} は攻撃では破壊されない`); return false; }
     if (c.d.type === 'spell' && c.d.set && c.d.onDestroyedSet) await autoFire(p, c, 'onDestroyedSet', abilityText(c, /破壊される場合/));
+    const preventLink=c.tm.noLink||c.d.suppressLink?.(p);
     c.holdLink = true;
     const gone = await leave(c, () => toDrop(c));
     delete c.holdLink;
@@ -6250,8 +12050,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (c.d.type === 'monster') { p.destroyedThisTurn = G.turnNo; if (G.turn !== p.i) G.destroyAsk = true; }
     await destroyedAbilities();
     // 破壊された時にコールできるカード（デュエルズィーガーの進化）。コールしたらライフリンクは無効
-    let linked = !!c.d.lifelink;
-    const evo = p.hand.filter(x => x.d.evolveFrom === c.id && canPay(p, x.d.cost, x));
+    let linked = !!c.d.lifelink&&!preventLink;
+    const evo = p.hand.filter(x => (x.d.evolveFrom === c.id || c.d.alsoId&&x.d.evolveFrom===c.d.alsoId) && canPay(p, x.d.cost, x));
     const e = evo.length && await pick(p, `${c.d.name} が破壊された。コールするカードを選ぶ`, evo, true);
     if (e) {
       linked = false;
@@ -6265,8 +12065,25 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // 天竺 総一朗・ザガン・アスタロト：君の場にいる枚数だけ、《マジックワールド》の魔法の使用コストをゲージ１少なくする
   // 効果は重なる（公式Q474）
   const costOf = (p, c) => {
+    if(c.d.discount72)return {...c.d.cost,gauge:Math.max(0,c.d.cost.gauge-hCount(p,'72柱'))};
+    if(c.d.world==='カタナワールド'&&hUnit(c)&&c.d.size>=2&&p.hand.includes(c)){
+      const n=fieldCards(p).filter(t=>t.d.katanaDiscount).length;
+      if(n)return {...c.d.cost,gauge:Math.max(0,(c.d.cost.gauge||0)-n)};
+    }
+    if(c.d.genericEquip&&!monsters(p).some(t=>t.d.world==='ジェネリック'))return {...c.d.cost,gauge:2};
+    if(hUnit(c)&&hNeo(c)&&monsters(p).some(t=>t.d.neoDiscount))return {...c.d.cost,gauge:Math.max(0,(c.d.cost.gauge||0)-1)};
+    if(hSpell(c)&&c.d.world==='ダンジョンワールド'&&G.phase==='attack'){
+      const n=fieldCards(p).filter(t=>t.d.discountDungeon).length;
+      if(n)return {...c.d.cost,gauge:Math.max(0,(c.d.cost.gauge||0)-2*n)};
+    }
+    if(c.d.extraUnlessForm&&!hForm(p))return {...c.d.cost,gauge:(c.d.cost.gauge||0)+1};
+    if(c.d.freeWithWar && hCount(p,'戦神機'))return {};
     const down = c.d.type === 'spell' && c.d.world === 'マジックワールド' ? monsters(p).filter(x => x.d.costDown).length : 0;
     let cost = down ? {...c.d.cost, gauge: Math.max(0, (c.d.cost.gauge || 0) - down)} : c.d.cost;
+    if (c.d.type === 'spell' && c.d.world === 'ヒーローワールド') {
+      const reduction = monsters(p).filter(x => x.d.heroCostDown && !abilityOff(x)).length;
+      if (reduction) cost = {...cost, gauge: Math.max(0, (cost.gauge || 0) - reduction)};
+    }
     // ルーンスタッフ：大魔法のライフの使用コストを払わない
     if (cost.life && c.d.name.includes('大魔法') && p.field.item && p.field.item.d.ignoreBigMagicLife) cost = {...cost, life: 0};
     // 迅雷騎士団 パラッシュソード：迅雷騎士団がいればコールコストを払わない
@@ -6287,7 +12104,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const zone = s.from === 'drop' ? p.drop : s.from === 'hand' ? p.hand : [...monsters(p), ...p.sets];
     if (s.names) return s.names.every(n => zone.some(c => c !== self && c.d.name === n));
     const n = zone.filter(c => c !== self && (!s.filter || s.filter(c))).length;
-    return !!s.optional || n >= (s.max || 1);
+    return n >= (s.min ?? (s.optional ? 0 : s.max || 1));
   }
   // ライフを払うコストは、払った後にライフが残るときだけ払える
   // dropHero: ドロップの《英雄》が指定枚数以上（王剣エクスカリバーの装備条件）
@@ -6296,11 +12113,32 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   const canPay = (p, cost, self) => (p.gauge.length + (p.gatcha === G.turnNo ? foe(p).gauge.length : 0)) >= (cost.gauge || 0) && p.hand.filter(x => x !== self).length >= (cost.discard || 0) && p.life > (cost.life || 0) && p.life > (cost.damage || 0)
     && (cost.dropHero == null || p.drop.filter(isHero).length >= cost.dropHero)
     && (cost.discardName == null || p.hand.some(x => x !== self && x.d.name === cost.discardName))
+    && (!cost.topChoice || p.deck.length>=cost.topChoice)
+    && (!cost.gaugeAllies||hCount(p,cost.gaugeAllies)>=cost.count)
+    && (!cost.returnForm || (hForm(p)&&cost.returnForm(p.field.item)))
+    && (!cost.dropRide || hRiding(p))
+    && (!cost.destroyAttr || monsters(p).some(hMon(cost.destroyAttr)))
+    && (!cost.discardAttr || p.hand.some(x=>x!==self && hAttr(x,cost.discardAttr)))
+    && (!cost.dropFist || hFist(p)) && (!cost.dropTrait || monsters(p).some(x=>x.d[cost.dropTrait]))
+    && (!cost.mill || p.deck.length>=cost.mill)
     && (cost.sacrifice == null || monsters(p).length >= cost.sacrifice)
     && (!cost.soul || soulCanPay(p, cost.soul, self));
   // gauge: chooseGauge で選んだカード。選んでいないとき（能力のコストなど）は、ここで選ぶ
   async function pay(p, cost, gauge) {
     gauge ||= await chooseGauge(p, cost, null, false) || [];
+    if(cost.gaugeAllies)for(let i=0;i<cost.count;i++){
+      const t=await pick(p,'ゲージに置くカード',fieldCards(p).filter(x=>hAttr(x,cost.gaugeAllies)));if(t){toZone(t,p.gauge);hGaugeAdded(p);}
+    }
+    if(cost.returnForm || (cost.optionalForm&&hForm(p)&&cost.optionalForm(p.field.item)&&await hConfirm(p,'変身中のカードを手札に戻す？')))toZone(p.field.item,p.hand);
+    if(cost.dropRide&&hRiding(p))toDrop(p.field.item);
+    if(cost.destroyAttr){const x=await pick(p,'破壊するモンスター',monsters(p).filter(hMon(cost.destroyAttr)));if(x)await destroy(x);}
+    if(cost.discardAttr)await hDiscardOne(p,x=>hAttr(x,cost.discardAttr));
+    if(cost.mill)p.drop.push(...p.deck.splice(0,cost.mill));
+    if(cost.dropFist && hFist(p))toDrop(p.field.item);
+    if(cost.dropTrait){
+      const t=await pick(p,'ドロップするモンスターを選ぶ',monsters(p).filter(x=>x.d[cost.dropTrait]));
+      if(t)toDrop(t);
+    }
     for (let k = 0; k < (cost.discard || 0); k++) { const x = await pick(p, '捨てる手札を選ぶ', p.hand); await discardHand(p, x); }
     if (cost.discardName) {
       const x = await pick(p, `捨てる「${cost.discardName}」を選ぶ`, p.hand.filter(z => z.d.name === cost.discardName));
@@ -6320,7 +12158,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // コールコストで、デッキの上・ドロップ・手札・場からソウルに入れる。
   // コールするカードはまだ場に出ていないので、場から選ぶときは出る前の場を見る。
   async function soulCost(p, m, s) {
-    const put = x => { m.soul.push(x); log(`${m.d.name} のソウルに ${x.d.name} を入れた`); };
+    const put = x => { if(areaOf(x)){toZone(x,m.soul);return;} m.soul.push(x); log(`${m.d.name} のソウルに ${x.d.name} を入れた`); };
     if (s.from === 'deckTop') {
       for (const x of p.deck.splice(0, s.max || 1)) put(x);
       return;
@@ -6329,14 +12167,14 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (s.names) {
       for (const name of s.names) {
         const x = zoneOf().find(c => c.d.name === name);
-        if (x) { remove(zoneOf(), x); put(x); }
+        if (x) { if(!areaOf(x))remove(zoneOf(), x); put(x); }
       }
       return;
     }
     for (let k = 0; k < (s.max || 1); k++) {
       const cands = zoneOf().filter(c => c !== m && (!s.filter || s.filter(c)));
       if (!cands.length) break;
-      if (s.optional) {
+      if (s.optional && k >= (s.min||0)) {
         const yes = await ask(p, `${m.d.name}のコールコストで、${cands.map(c => c.d.name).join('・')}をソウルに入れる？`,
           [{label: '入れる', value: true}, {label: '入れない', value: false}], false, m);
         if (!yes) break;
@@ -6345,7 +12183,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       if (!x) break;
       // 場から選んだときは、モンスターと設置カードのどちらから来たかを確かめて取り除く
       const z = [p.hand, p.drop, p.sets, monsters(p)].find(z => z.includes(x));
-      if (z) remove(z, x);
+      if (z && !areaOf(x)) remove(z, x);
       put(x);
     }
   }
@@ -6364,7 +12202,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   const onceNameOf = c => c.d.onceName || (c.d.once ? c.d.name : null);
   const onceUsed = (p, c) => { const n = onceNameOf(c); return !!n && !!p.nameUsed && p.nameUsed[n] === G.turnNo; };
   const markOnce = (p, c) => { const n = onceNameOf(c); if (n) (p.nameUsed || (p.nameUsed = {}))[n] = G.turnNo; };
-  const canUse = (p, c) => canPay(p, costOf(p, c), c) && !onceUsed(p, c) && (!c.d.can || c.d.can(p, c));
+  const canUse = (p, c) => !(hSpell(c)&&fieldCards(p).some(x=>x.d.blockSpells&&!abilityOff(x)))&&canPay(p, costOf(p, c), c) && !onceUsed(p, c) && (!c.d.can || c.d.can(p, c));
 
   // ===== ターン =====
   // 各フェイズの開始時と終了時に、相手（非ターンファイター）へ【対抗】を使うか聞く。
@@ -6375,14 +12213,19 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const p = me();
     // 前のターンへは戻せない（そのターンの中だけで「1手戻す」を使う）
     undoStack = [];
+    for(const q of G.p){q.heroKills=0;q.spiritBonus=0;}
     G.phase = 'charge'; G.attacks = 0; G.sel = [];
     // 3DS版と同じく、ターン開始時にスタートフェイズの帯を出す
     fx('phase', 'スタートフェイズ');
-    for (const c of fieldCards(p)) c.rest = false;
+    for (const c of fieldCards(p)) if(!(p.freezeWeapon&&c===p.field.item))c.rest = false;
+    p.freezeWeapon=false;
+    for(const c of [...p.drop]) if(c.d.dropStart && p.drop.includes(c)&&!G.over)await autoFire(p,c,'dropStart',abilityText(c,/ターン開始時/));
+    for(const c of fieldCards(p)) if(c.d.onTurnStart&&!c.d.set&&!G.over)await autoFire(p,c,'onTurnStart',abilityText(c,/ターン開始時/));
     // 君のターン開始時に誘発する設置カード（魔王のダンジョン）
     for (const s of [...p.sets]) if (s.d.onTurnStart) await setAbility(p, s, 'onTurnStart', /ターン開始時/);
     // 2018/6/2 の改定より前のルール：先攻1ターン目のスタートフェイズはドローしない
     if (G.turnNo !== 1) { G.naturalDraw = true; draw(p, 1); G.naturalDraw = false; }
+    if(G.drawTriggers?.length)await flushEffectDraws();
     log(`── ${G.turnNo}ターン目 ${p.name} ──`);
     fx('phase', `${p.name}のターン`);
     if (G.turnNo !== 1) fx('phase', 'ドロー');
@@ -6394,7 +12237,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (G.phase === 'final') {
       // 迅雷フォーメーション！：もう一度アタックフェイズを行う
       if (G.extraAttack === me().i) {
-        G.extraAttack = null;
+        G.extraAttack = null;me().blockExtra=!!me().sealedExtra;me().sealedExtra=false;
         G.phase = 'attack'; G.attacks = 0; G.sel = [];
         fx('phase', PN.attack);
         await moveTiming();
@@ -6403,17 +12246,29 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       }
       return endTurn();
     }
+    if(G.phase==='attack')await hReact(me(),'onAttackEnd',/アタックフェイズ終了時/);
+    if(G.phase==='attack')me().blockExtra=false;
     G.phase = {charge: 'main', main: 'attack', attack: 'final'}[G.phase];
     G.sel = [];
     fx('phase', PN[G.phase]);
     // 君のメインフェイズ開始時に誘発するカード（闇忍術 毒瘴陣、竜騎士 モトナリ）
     if (G.phase === 'main') {
+      const p=me();
+      G.mainOpening=p.i;
+      try{
+        const t=await pick(p,'メインフェイズ開始時の魔法',p.hand.filter(x=>x.d.mainOpening&&canUse(p,x)),true);
+        if(t)await useCard(p,t);
+      }finally{delete G.mainOpening;}
+      await hReact(foe(me()),'onFoeMain',/メインフェイズ開始時/);
+      for(const c of [...me().drop])if(c.d.dropMain && me().drop.includes(c) && !G.over)await autoFire(me(),c,'dropMain',abilityText(c,/メインフェイズ開始時/));
       for (const s of [...me().sets]) if (s.d.onMainStart) await setAbility(me(), s, 'onMainStart', /メインフェイズ開始時/);
       for (const c of [...fieldCards(me())]) if (c.d.onMainStart && !c.d.set) await autoFire(me(), c, 'onMainStart', abilityText(c, /メインフェイズ開始時/));
     }
+    if(G.jumpPhase){G.phase=G.jumpPhase;delete G.jumpPhase;fx('phase',PN[G.phase]);}
     // 君のファイナルフェイズ開始時に誘発する設置カード（迅雷フォーメーション！）
     if (G.phase === 'final') for (const s of [...me().sets]) if (s.d.onFinalStart) await setAbility(me(), s, 'onFinalStart', /ファイナルフェイズの開始時/);
     // 『移動』はアタックフェイズの開始時、プレイタイミング（【対抗】）より前（詳細ルール ver.2.01 ③1.1.）
+    if(G.phase==='attack')await hReact(foe(me()),'onFoeAttackStart',/アタックフェイズ開始時/);
     if (G.phase === 'attack') await moveTiming();
     // アタックフェイズ開始時に誘発する能力（アクターナイツ・フォーチュン）
     if (G.phase === 'attack' && !G.over) for (const c of [...fieldCards(me())]) if (c.d.onAttackPhaseStart)
@@ -6429,9 +12284,11 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     // デスカース：このカードに攻撃したモンスターはターン終了時に破壊される
     for (const p of G.p) for (const c of [...fieldCards(p)]) {
+      if (c.tm.toGauge && areaOf(c)) await leave(c,()=>toZone(c,p.gauge));
       if (c.doomedAtTurnEnd === G.turnNo && areaOf(c) && !G.over) await destroy(c);
     }
     // 君のターン終了時に誘発する能力（常勝無敗 絶獅子・天下五剣 鬼丸）
+    for(const q of G.p)if(q.emptyGauge===G.turnNo){q.drop.push(...q.gauge.splice(0));delete q.emptyGauge;}
     const tp = me();
     for (const c of [...fieldCards(tp)]) if (c.d.onOwnTurnEnd && areaOf(c) && !G.over)
       await autoFire(tp, c, 'onOwnTurnEnd', abilityText(c, /ターン終了時/));
@@ -6446,6 +12303,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     for (const p of G.p) for (const c of fieldCards(p)) {
       // RD メタモルエフェクト：借りた名前はターン終了時に元へ戻す
       if (c.aliasUntil === G.turnNo) { c.d = {...c.d, name: c.originalName}; c.originalName = null; c.aliasUntil = null; }
+      hRestored(c);
       c.tm = {};
     }
     // アキレウスの盾などの軽減は、そのターンのうちに使わなければ消える
@@ -6486,6 +12344,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
           q.field[areaOf(c)] = null; q.field[a] = c; moved.add(c);
           log(`${q.name}：${c.d.name} を${AN[a]}へ移動`);
         }, ['『移動』']);
+        await hReact(foe(q),'onFoeMove',/移動/,c);
+        await hReact(q,'onTeamMove',/移動した時/,c);
+        if(c.d.onMoved) await autoFire(q,c,'onMoved',abilityText(c,/移動した時/));
         for (const s of [...q.sets]) if (s.d.onMove) await setAbility(q, s, 'onMove', /移動した時/, c);
       }
     }
@@ -6498,7 +12359,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     for (const c of fieldCards(q)) if (c.d.fieldCounter && !abilityOff(c) && c.d.fieldCounter.can(q, c)) opts.push({label: `${c.d.name}：${c.d.fieldCounter.label}`, value: () => useAbility(q, c, c.d.fieldCounter), target: {uid: c.uid}});
     // 場のモンスターの【対抗】【起動】（ディミオスソードの「破壊してスタンド」など）。カードに「君のターン中」とあるので、その人のターンだけ出す。
     // ここは【対抗】の手順の中なので、相手に【対抗】を返させない（trigger ではなく ability を直接呼ぶ）
-    for (const c of fieldCards(q)) if (G.turn === q.i && c.d.counterAct && c.d.acts && !abilityOff(c))
+    for (const c of fieldCards(q)) if ((G.turn === q.i || c.d.bothTurns) && c.d.counterAct && c.d.acts && !abilityOff(c))
       for (const a of c.d.acts(q, c)) opts.push({label: `${c.d.name}：${a.label}`, value: () => useAbility(q, c, a, {noRespond: true}), target: {uid: c.uid}});
     // 相手の攻撃中に、場のカードを自分からドロップして無効化する（結界師 閃影）
     for (const c of fieldCards(q)) if (G.turn !== q.i && c.d.fieldCounter && !abilityOff(c) && c.d.fieldCounter.can(q, c))
@@ -6511,6 +12372,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       if (c.d.counter && (c.d.type === 'spell' || c.d.type === 'impact') && c.d.attr.includes(s.d.soulUse) && canUse(q, c)) {
         opts.push({label: `${c.d.name}（${s.d.name}のソウル）`, value: () => useCard(q, c, s.soul), target: {uid: c.uid}});
       }
+    for(const t of monsters(q))if(hNeo(t))for(const x of t.soul)if(x.d.neoCounter?.can(q,x))
+      opts.push({label:x.d.name+'（ソウル）',value:()=>useAbility(q,x,x.d.neoCounter,{noRespond:true}),target:{uid:t.uid}});
     // 武器のソウルにあるカードの【対抗】能力（アーマナイト・ガーゴイル “A”）
     if (q.field.item) for (const c of q.field.item.soul)
       if (c.d.soulCounter && c.d.soulCounter.can(q, c)) {
@@ -6536,6 +12399,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   // 人には「対抗／パス」で一度聞き、「対抗」なら使うものを選んでもらう。AIの席は画面がないので一覧を1つにまとめる。
   // 使える【対抗】がないときも人には必ず聞く。聞かないと展開が速くなり、相手に「対抗を持っていない」と悟られるため
   async function askCounter(q, title) {
+    if(foe(q).blockExtra&&G.phase==='attack')return null;
+    if(G.battle?.def===q&&G.battle.target!=='fighter'&&foe(q).noMonsterReply===G.turnNo)return null;
+    if(G.battle?.def===q&&G.battle.atk?.length>=2&&G.battle.target!=='fighter'&&foe(q).blockLinkReply===G.turnNo)return null;
     // 決着の直前なら聞かない（ask は決着後に永久に返らない約束を返すため）。
     // ここでは check() を呼ばず、決着の判定だけを見る（check() は勝敗を確定させるので、質問のたびには呼ばない）
     if (G.over || (G.phase !== 'deck' && G.p.some(x => x.lost || x.life <= 0 || (!x.deck.length && !(G.effectDepth > 0))))) return null;
@@ -6580,15 +12446,18 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       ]);
       if (G.over) return;
     }
+    if(from===p.drop&&c.d.size<=1&&hAll().some(t=>t.d.noDropSmall))return;
+    if(area==='center'&&(p.field.item?.d.noCenterCall||G.p.some(q=>q.sets.some(s=>s.d.banCenter))))return;
     const called = buddy ? p.buddy : c;
     // 公式Q314：決戦闘技 MAJI斬魔がある間は、効果によるコールでもサイズ2以下をセンターに置けない
     if (area === 'center' && sizeOf(called) <= 2 && G.p.some(q => q.sets.some(s => s.d.noCenterSmall))) { log(`${called.d.name} はセンターにコールできない`); return; }
     // 公式Q121・Q404：重ねるコールは、正しい重ね先がいないならコールできない（効果によるコールでも）
-    if (called.d.stackOn && !opts.stack && !(p.field[area] && p.field[area].d.name.includes(called.d.stackOn))) {
+    if (called.d.stackOn && !opts.stack && !stackTargets(p,called).includes(p.field[area])) {
       log(`${called.d.name} は重ねる相手がいないとコールできない`); return;
     }
     // 騎竜 ハイペリオン：効果によるコールでも《竜騎士》以外はコールできない（Q444）
     if (p.field.item && p.field.item.d.restrictDK && !called.d.attr.includes('竜騎士')) { log(`${p.field.item.d.name}：竜騎士以外はコールできない`); return; }
+    if(p.field.item?.transformed && p.field.item.d.onlyWarMachines && !hAttr(called,'戦神機'))return;
     if (called.d.callCan && !called.d.callCan(p, called)) return;
     const calledCost = opts.free ? {} : costOf(p, called);
     const g = opts.free ? null : await chooseGauge(p, calledCost, called);
@@ -6618,6 +12487,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       }
     }
     p.field[area] = m; m.transformed = false;
+    m.enterHand=from===p.hand;m.enterEffect=!!(opts.noRespond||G.effectDepth);
+    if(opts.zeroSize)m.zeroSize=true;
+    if(opts.zeroSource)m.zeroSource=opts.zeroSource;
     const prevCallResp = G.callResp;
     const callResp = {call: true, card: m, by: p, negated: false};
     G.callResp = callResp;
@@ -6639,9 +12511,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (G.over) return;
     log(`${p.name}：${m.d.name} を${AN[area]}に${buddy ? 'バディ' : ''}コール`);
     fx('call', buddy ? 'バディコール' : 'コール', {card: cardView(m), by: p.name});
-    while (monsters(p).reduce((s, x) => s + sizeOf(x), 0) > 3) {
+    while (monsters(p).reduce((s, x) => s + sizeOf(x), 0) > hSizeLimit(p)) {
       const cands = monsters(p).filter(x => x !== m && x.d.type === 'monster');
-      const x = cands.length ? await pick(p, 'サイズ合計が3を超えた。ドロップに置くモンスターを選ぶ', cands) : m;
+      const x = cands.length ? await pick(p, 'サイズ合計が上限を超えた。ドロップに置くモンスターを選ぶ', cands) : m;
       toDrop(x); log(`${x.d.name} をドロップへ（サイズ超過）`);
       await flushLinks();
     }
@@ -6649,18 +12521,21 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // 【対抗】で新しいモンスターが場を離れても、「登場した時」の能力は誘発済みなので解決する（公式Q1476・Q2847）
     if (!G.over) await autoFire(p, m, 'onEnter', abilityText(m, /登場した時/));
     // 味方の登場で誘発する能力（アクターナイツ・ハイプリースト）
+    if(!opts.free&&['field','drop'].includes(m.d.cost.soul?.from))for(const x of [...m.soul])if(!G.over)await hSoulJoined(p,m,x);
     if (!G.over) for (const x of monsters(p)) if (x !== m && x.d.onFellowEnter) await autoFire(p, x, 'onFellowEnter', abilityText(x, /コールした時/), m);
     // 自分の場にモンスターが登場した時に誘発する設置カード（ひとときの夢・竜羅万象・進撃の歌）
     // 【対抗】でモンスターが場を離れても、登場した事実は残るため解決する
+    if(!G.over)for(const s of [...p.drop])if(s.d.dropEnter&&p.drop.includes(s))await autoFire(p,s,'dropEnter',abilityText(s,/登場した時/),m);
     if (!G.over) for (const s of [...p.sets]) if (s.d.onOwnEnter) await setAbility(p, s, 'onOwnEnter', /登場した時/, m, area);
     // 「このカードがドロップゾーンからコールされた時」（魔神童 飛雲丸）
     if (from === p.drop && !G.over) await autoFire(p, m, 'onCallFromDrop', abilityText(m, /ドロップゾーンからコールされた時/));
     // 相手の場にモンスターが登場した時に誘発する設置カード
-    if (!G.over) for (const s of [...foe(p).sets]) await autoFire(foe(p), s, 'onFoeEnter', abilityText(s, /登場した時/), m);
+    if(!G.over)await hReact(foe(p),'onFoeEnter',/登場した時/,m);
   }
   // 『変身』『搭乗』：モンスターをアイテムエリアに置き、アイテムとして扱う（公式Q526・Q561）
-  const isTransformed = p => !!(p.field.item && (p.field.item.d.transform || p.field.item.d.ride));
+  const isTransformed = p => !!(p.field.item && (p.field.item.d.transform || p.field.item.d.ride || p.field.item.d.rideOnly));
   async function placeTransformed(p, c, cost, label) {
+    if(p.field.item2)toDrop(p.field.item2);
     const old = p.field.item;
     if (old) { toDrop(old); log(`${old.d.name} をドロップへ（${label}のため）`); }
     p.field.item = c; c.transformed = true; c.rest = false;
@@ -6668,6 +12543,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     c.soul.splice(0); c.tm = {}; c.bm = {}; delete p.used[c.uid];
     if (c.d.name === p.buddy.d.name && !p.buddyCalled) { p.buddyCalled = true; heal(p, 1, true); log('バディギフト'); }
     log(`${p.name}：${c.d.name} に${label}`);
+    if(c.d.alsoTransform) await autoFire(p,c,'onEnter',abilityText(c,/変身した時/));
+    if(label==='搭乗')for(const s of [...p.sets])if(s.d.onRide)await setAbility(p,s,'onRide',/搭乗した時/,c);
   }
   async function transformCard(p, c) {
     const kind = c.d.ride ? '搭乗' : '変身';
@@ -6724,7 +12601,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const eq = buddy ? p.buddy : c;
     if (eq.d.callCan && !eq.d.callCan(p, eq)) return;
     if (eq.d.canEquip && !eq.d.canEquip(p, eq)) return;
-    const g = await chooseGauge(p, eq.d.cost, eq);
+    const fee=costOf(p,eq),g=await chooseGauge(p,fee,eq);
     if (!g) return;
     // 装備コストのうち、場のカードを選んで動かすもの（ゴルドリッター）。ゲージを払う前に済ませる
     if (eq.d.equipCost) {
@@ -6734,16 +12611,24 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     remove(p.hand, c);
     if (buddy) { p.buddy = c; p.buddyCalled = true; }  // 手札の同名カードをバディゾーンへ置き、バディゾーンのカードを装備する
-    await pay(p, eq.d.cost, g);
+    if(fee.soul)await soulCost(p,eq,fee.soul);
+    await pay(p,fee,g);
     // 装備の追加コスト（王剣エクスカリバーの「聖杯」を捨てるなど）。払えなければ装備しない
     if (eq.d.equipPay && await eq.d.equipPay(p, eq) === false) { p.drop.push(eq); log(`${eq.d.name} は装備できなかった`); return; }
     await respond(p, `${eq.d.name}の${buddy ? 'バディ' : ''}装備`);
     if (G.over) { p.drop.push(eq); return; }
-    await replaceItem(p, eq);
-    p.field.item = eq; eq.transformed = false;
+    if(p.field.item?.d.dualSpear&&hSpear(eq)){
+      if(p.field.item2)toDrop(p.field.item2);
+      p.field.item2=eq;
+    }else{
+      if(p.field.item2)toDrop(p.field.item2);
+      await replaceItem(p,eq);p.field.item=eq;
+    }
+    eq.transformed=false;
     log(`${p.name}：${eq.d.name} を装備`);
     fx('equip', '装備', {card: cardView(eq), by: p.name});
-    if (eq.d.onEquip) await eq.d.onEquip(p, eq);
+    if(eq.d.onEquip)await autoFire(p,eq,'onEquip',abilityText(eq,/装備した時/));
+    if(!G.over)await hReact(foe(p),'onFoeEquip',/装備した時/,eq);
     if (buddy) { heal(p, 1, true); log('バディギフト'); }
   }
   // 能力が発動したら、魔法と同じく場の真ん中に「能力発動」とそのカード、その能力の文章（text）を出してから解決する
@@ -6752,6 +12637,24 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     while (G.setDrops.length) {
       const [p, s] = G.setDrops.shift();
       if (p.sets.includes(s)) { remove(p.sets, s); p.drop.push(s); }
+    }
+  }
+  async function flushEffectDraws(){
+    while(!G.over && G.drawTriggers?.length){
+      const s=G.drawTriggers.shift(), p=G.p[s.owner];
+      if(s.gain){await hReact(p,'onHandGain',/手札が増えた時/);continue;}
+      if(s.left){
+        const prev=G.leftOwner;G.leftOwner=p;
+        try{const f=await askCounter(p,'味方が離れた時の対抗');if(f)await f();}finally{G.leftOwner=prev;}
+        continue;
+      }
+      if(s.foeDraw){await hReact(p,'onFoeDraw',/引いた時/);continue;}
+      if(s.gaugeEvent){await hReact(p,'onFoeGauge',/ゲージ/);continue;}
+      if(s.d.onMilled){await autoFire(p,s,'onMilled',abilityText(s,/置かれた時/));continue;}
+      if(s.d.onKnightBack){if(p.sets.includes(s))await autoFire(p,s,'onKnightBack',abilityText(s,/戻った時/));continue;}
+      if(s.d.onSetLeft){await autoFire(p,s,'onSetLeft',abilityText(s,/ドロップに置かれた時/));continue;}
+      if(s.d.onAllyLeft&&areaOf(s))await autoFire(p,s,'onAllyLeft',abilityText(s,/離れた時/));
+      if(p.sets.includes(s))await setAbility(p,s,'onEffectDraw',/引いた時/);
     }
   }
   async function ability(p, c, fn, text) {
@@ -6766,6 +12669,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       onChange();
       await sleep(castDelay / 3);
       remove(G.casting, e);
+      if(!G.effectDepth && G.drawTriggers?.length)await flushEffectDraws();
     }
   }
   // 自動能力（「〜した時」）と【起動】の解決：対象を宣言し、相手に【対抗】のタイミングがあり、そのあと効果を解決する。
@@ -6816,6 +12720,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     try { sel = c.d.declare ? await c.d.declare(p, c) : undefined; }
     finally { G.declaring = prevDecl; }
     remove(from, c);
+    if(!opts.free&&cost.soul)await soulCost(p,c,cost.soul);
+    if(!opts.free&&c.d.preCast)sel=await c.d.preCast(p,c);
     if (!opts.free) await pay(p, cost, g);
     log(`${p.name}：${c.d.name}`);
     // 「同時に何枚でも使える」（ドラゴエナジー。使用コストなし）。まとめて宣言し、相手の【対抗】は全体で1回。無効化されるのは1枚だけ（公式Q185）
@@ -6841,6 +12747,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (r.nullified && c.d.attr.includes('忍法') && fieldCards(p).some(x => x.d.noNullifyNinpo)) {
       r.nullified = false; log(`${c.d.name} は無効化されない`);
     }
+    if(c.d.notNullified)r.nullified=false;
     if (r.nullified) log(`${c.d.name} は無効化された`);
     else {
       G.effectType = c.d.type;
@@ -6848,12 +12755,14 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       try { if (!G.over && c.d.play) await c.d.play(p, c, sel); }
       finally { G.effectDepth = Math.max(0, (G.effectDepth || 1) - 1); if (!G.effectDepth) flushSetDrops(); }
       G.effectType = null;
+      if(!G.effectDepth && G.drawTriggers?.length)await flushEffectDraws();
       // 1ターンに1回の制限は、能力やカードの解決時に決まる。無効化されたカードはテキスト全てが解決されないため、
       // 「1ターンに1回」も消費しない（公式ルールブック p.37「1ターンに1回」Q3）。
       markOnce(p, c);
     }
     // 魔法を使った時に誘発する能力（デストロイハンマー・ドラゴン）。
     // 公式Q367：魔法が無効化されても「使った」ことには変わりないので誘発する
+    if(!G.over&&c.d.type==='spell')await hReact(foe(p),'onFoeSpell',/魔法/,c);
     if (!G.over) for (const x of [...fieldCards(p)]) if (x.d.onSpellUse) await autoFire(p, x, 'onSpellUse', abilityText(x, /を使った時/), c);
     if (token && foe(p).damageShield === token) foe(p).damageShield = null;
     onChange();
@@ -6863,11 +12772,14 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       p.sets.push(c); log(`${c.d.name} を【設置】`);
       if (c.d.onSet) await c.d.onSet(p, c);
       for (const s of [...p.sets]) if (s !== c && s.d.onOtherSet && p.sets.includes(s)) await setAbility(p, s, 'onOtherSet', /【設置】された時/, c);
+    } else if (!r.nullified && c.inGauge) {
+      delete c.inGauge;
     } else if (!r.nullified && c.movedToSoul) {
+      delete c.movedToSoul;
       log(`${c.d.name} をソウルに入れた`);
     } else if (!r.nullified && c.movedToHand) {
-      p.hand.push(c);
-    } else p.drop.push(c);
+      delete c.movedToHand; p.hand.push(c);
+    } else {p.drop.push(c);if(c.soul.length)p.drop.push(...c.soul.splice(0));}
     for (const x of more) {
       G.effectType = x.d.type;
       G.effectDepth = (G.effectDepth || 0) + 1;
@@ -6883,18 +12795,21 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   function handOptions(p, c) {
     const d = c.d, o = [];
     if (G.phase === 'main') {
-      const dkOK = !(p.field.item && p.field.item.d.restrictDK) || d.attr.includes('竜騎士');
+      const dkOK = (!p.field.item?.d.restrictDK || d.attr.includes('竜騎士')) &&
+        (!p.field.item?.transformed || !p.field.item.d.onlyWarMachines || d.attr.includes('戦神機'));
       const cc = costOf(p, c), bc = costOf(p, p.buddy);
       if (d.type === 'monster' && !d.evolveFrom && dkOK && (!d.onceCall || p.nameUsed?.[`call:${d.name}`] !== G.turnNo) && canPay(p, cc, c) && (!d.callCan || d.callCan(p, c)) && (!d.stackOn || canStack(p, c))) o.push({label: 'コール', value: () => chooseArea(p, c, false)});
       if (d.type === 'monster' && dkOK && !p.buddyCalled && (d.name === p.buddy.d.name || d.myBuddy || d.buddyCard) && canPay(p, bc, c))
         o.push({label: `バディコール（${p.buddy.d.name}・ライフ+1）`, value: () => chooseArea(p, c, true)});
-      if (d.type === 'item' && canPay(p, d.cost, c) && (!d.callCan || d.callCan(p, c))) o.push({label: '装備', value: () => equip(p, c)});
+      if (d.type === 'item' && canPay(p, cc, c) && (!d.callCan || d.callCan(p, c))) o.push({label: '装備', value: () => equip(p, c)});
       // 『変身』『搭乗』：手札のモンスターをアイテムエリアに置く
       if (d.type === 'monster' && (d.transform || d.ride) && canPay(p, d.ride ? d.rideCost : d.transformCost, c))
         o.push({label: `『${d.ride ? '搭乗' : '変身'}』`, value: () => transformCard(p, c)});
-      if (d.type === 'spell' && !d.onlyFromSoul && canUse(p, c)) o.push({label: 'キャスト', value: () => useCard(p, c)});
+      if ((d.type === 'spell' || d.counter) && !d.onlyFromSoul && canUse(p, c)) o.push({label: 'キャスト', value: () => useCard(p, c)});
+      if(d.handCounter?.can(p,c))o.push({label:d.handCounter.label,value:()=>useAbility(p,c,d.handCounter)});
       if (d.handAct && d.handAct.can(p, c)) o.push({label: aimed(!d.handAct.target || d.handAct.target(p, c), d.handAct.label), value: () => useAbility(p, c, d.handAct)});
     } else if (G.phase === 'attack' || G.phase === 'final') {
+      if(d.handCounter?.can(p,c))o.push({label:d.handCounter.label,value:()=>useAbility(p,c,d.handCounter)});
       if ((d.counter || (d.type === 'impact' && G.phase === 'final')) && !d.onlyFromSoul && canUse(p, c)) o.push({label: 'キャスト', value: () => useCard(p, c)});
     }
     // 手札から使う【対抗】の能力（スレイプニルのコールなど）は、自分のターンにも使える（公式Q422・Q423）。
@@ -6917,13 +12832,13 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (fieldCards(me()).some(x => x.d.ignoreNoAttack)) return true;
     // デイ・オブ・ザ・ドラゴンはモンスターだけを止める。武器は攻撃できる（Q44）
     const it = me().field.item;
-    return !!it && (!me().field.center || it.d.attackWithCenter);
+    return !!it && (!me().field.center || ignoreOwnCenter(me(),it));
   };
   function chooseTarget(p) {
     const o = foe(p), t = monsters(o).map(c => ({label: label(c), value: c, target: {uid: c.uid}}));
     // 『潜影』：センターにモンスターがいてもファイターを攻撃できる
     // 公式Q203：選んだ攻撃側の全部が『潜影』を持たないと、ファイターを攻撃できない
-    const sneak = G.sel.length > 0 && G.sel.every(c => c.d.sneak || c.tm.sneak === G.turnNo);
+    const sneak = G.sel.length > 0 && G.sel.every(hSneak);
     if (!o.field.center || sneak) t.push({label: `${o.name}のフラッグ（ファイターを攻撃）`, value: 'fighter'});
     return ask(p, '攻撃するモンスターや装備、相手を決めよう！', t);
   }
@@ -6945,14 +12860,15 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // アクターナイツ・エンペラー：ほかの《タロット》がいないと攻撃できない
     if (atk.length === 1 && atk[0].d.attackCan && !atk[0].d.attackCan(p, atk[0])) { log(`${atk[0].d.name} は攻撃できない`); return; }
     // 血戦のジョジョー大橋：攻撃宣言時にレフト・ライトを選べない（対象変更より前 ＝ Q557）
-    if (target !== 'fighter' && ['left', 'right'].includes(areaOf(target)) && [...p.sets, ...o.sets].some(s => s.d.noSideAttack)) {
+    if (target !== 'fighter' && ['left', 'right'].includes(areaOf(target)) && (atk.some(x => x.d.centerAttackOnly) || [...p.sets, ...o.sets].some(s => s.d.noSideAttack))) {
       log('レフトとライトのモンスターには攻撃できない');
       return;
     }
     // 闘神竜 デモンゴドル・アーク：相手のカードが攻撃した時、対象をこのモンスターに変更する
-    const red = monsters(o).find(x => x.d.redirectAttack);
+    const red = monsters(o).find(x => (x.d.redirectAttack||x.tm.redirect) && !abilityOff(x));
     let redirected = false;
     if (red && target !== red) { log(`${red.d.name} が攻撃の対象を引き受ける`); target = red; redirected = true; }
+    if(target!=='fighter' && atk.some(x=>x.d.disableTargetSoul && !abilityOff(x)))target.tm.noSoulGuard=G.turnNo;
     // 遊び人 ザ・ゴールド：モンスターに攻撃するかわりに、相手のモンスター全てに攻撃する
     if (atk.length === 1 && atk[0].d.attackAll && target !== 'fighter' && !redirected) {
       const a = atk[0]; a.rest = true; G.attacks++; G.sel = [];
@@ -6988,6 +12904,13 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // used: このバトルの【対抗】のタイミング（③2.5.）で【対抗】を使ったファイター（各1回まで）。window: そのタイミングの最中か
     // after: バトルの後（③3.4.）に解決する能力
     G.battle = {atk, target, declared: declaredTarget, att: p, def: o, nullified: false, used: new Set(), window: true, after: []};
+    if(target==='fighter')await hReact(o,'onPlayerAttack',/攻撃された時/,atk);
+    await hReact(o,'onEnemyAttack',/爆雷/,atk);
+    await hReact(p,'onTeamAttack',/攻撃した時/,atk,target);
+    if(atk.some(t=>hItems(p).includes(t)))for(const host of monsters(o))for(const x of [...host.soul])
+      if(x.d.soulMine&&o.used['mine'+x.uid]!==G.turnNo&&!G.over)await autoFire(o,x,'onItemStrike',abilityText(x,/爆雷/));
+    for(const host of atk)for(const x of [...host.soul])if(x.d.onSoulAttack&&!G.over&&host.soul.includes(x))
+      await autoFire(p,x,'onSoulAttack',abilityText(x,/攻撃した時/),host,target);
     if (target !== 'fighter' && target.d.deathCurse) for (const c of atk) c.doomedAtTurnEnd = G.turnNo;
     log(`${p.name}：${atk.map(c => c.d.name).join(' + ')} で ${target === 'fighter' ? o.name + '（ファイター）' : target.d.name} を攻撃`);
     // 対決の掟：相手が君の《デュエルドラゴン》に連携攻撃する時、ゲージ２を払わなければ攻撃を無効化する
@@ -7003,6 +12926,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // 『連携攻撃』も能力として、攻撃の前に「能力発動」を出す
     if (atk.length >= 2) await ability(p, atk[0], async () => {}, [`『連携攻撃』 ${atk.map(c => c.d.name).join('＋')} で攻撃`]);
     // 「攻撃した時」の能力は、このバトルの【対抗】のタイミングで解決する（③2.5.）
+    for(const x of atk)if(x.tm.shatter&&target!=='fighter'&&areaOf(target)&&!G.over){
+      const s=p.drop.find(t=>t.uid===x.tm.shatter);
+      if(s)await ability(p,s,async()=>{if(target.soul.length)o.drop.push(target.soul.pop());await destroy(target);},abilityText(s,/攻撃した時/));
+    }
     for (const c of atk) if (areaOf(c) && !G.over) await autoFire(p, c, 'onAttack', abilityText(c, /攻撃した時/), atk, target);
     // 「このカードが攻撃された時」の能力（黒騎士 ゴルドレッド・白鷺拍子・地獄騎士 ゴルドバ）
     if (target !== 'fighter' && areaOf(target) && !G.over)
@@ -7012,6 +12939,12 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       const cands = monsters(o).filter(x => x.soul.length);
       const t = cands.length && await pick(p, 'ソウルを落とす相手モンスターを選ぶ', cands, true);
       if (t) { const s = t.soul.pop(); if (s) o.drop.push(s); }
+    }
+    if(atk.length>=2 && atk.some(isAdv))for(const s of [...p.sets]){
+      if(s.d.onAdventureLink && p.used[s.uid]!==G.turnNo && !G.over){
+        p.used[s.uid]=G.turnNo;
+        await setAbility(p,s,'onAdventureLink',/連携攻撃した時/,atk);
+      }
     }
     // 設置カードの「君の場の《英雄》が連携攻撃した時」（幻想の書 マビノギオン）
     if (atk.length >= 2 && atk.some(isHero) && !G.over) {
@@ -7041,12 +12974,10 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     // ペイン・フィールド：君の場のカードの攻撃が相手に無効化された時、相手にダメージ１
     if (G.battle.nullified && !G.over) {
-      for (const s of [...p.sets]) if (s.d.onAttackNullified) await setAbility(p, s, 'onAttackNullified', /無効化された時/);
-      for (const x of [...fieldCards(p)]) if (x.d.type !== 'spell' && x.d.onAttackNullified)
-        await autoFire(p, x, 'onAttackNullified', abilityText(x, /無効化された時/));
+      await hReact(p,'onAttackNullified',/無効化された時/);
     }
     // 竜剣 ドラゴゼーレ：連携攻撃でないなら、この攻撃は無効化されない
-    if (atk.length === 1 && (atk[0].d.notNullified || atk[0].tm.notNullified) && G.battle.nullified) {
+    if (atk.length === 1 && (atk[0].d.notNullified || atk[0].tm.notNullified || (hNamed(atk[0],'拳')&&hItems(p).includes(atk[0])&&fieldCards(p).some(x=>x.d.fistUnblocked))) && G.battle.nullified) {
       G.battle.nullified = false;
       log(`${atk[0].d.name} の攻撃は無効化されない`);
     }
@@ -7060,6 +12991,15 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       const dealt = await damage(o, n, !!(G.battle && G.battle.unreduce) && !pierce, true, pierce);
       if (!dealt) return;
       // 貫通のダメージは攻撃によるダメージではないため「与えた時」は誘発しない（Q445）
+      if(!pierce)for(const c of cs){
+        for(const x of [...c.soul])if(x.d.onSoulHit)await later(p,()=>autoFire(p,x,'onSoulHit',abilityText(x,/ダメージを与えた時/),c));
+        if(hReactive(p,'onTeamHit').length)await later(p,()=>hReact(p,'onTeamHit',/ダメージを与えた時/,c));
+        if(hAttr(c,'竜騎士'))for(const x of fieldCards(p))if(x.d.onKnightHit && p.gauge.length)await later(p,()=>autoFire(p,x,'onKnightHit',abilityText(x,/ダメージを与えた時/),c));
+        if(hAttr(c,'ネオドラゴン'))for(const x of c.soul)if(x.d.breakItemOnHit && o.field.item){
+          const it=o.field.item;
+          await later(p,()=>trigger(p,x,async()=>{if(o.field.item===it)await destroy(it);},x.d.text));
+        }
+      }
       if (!pierce) for (const c of cs) if (c.d.onHit && areaOf(c)) await later(p, () => autoFire(p, c, 'onHit', abilityText(c, /ダメージを与えた時/)));
       // 無明送り（闇狐）：自分の《髑髏武者》がダメージを与えた時、そのカードをドロップに置いて１枚引いてよい
       if (monsters(p).some(x => x.d.umyo)) await later(p, async () => {
@@ -7076,7 +13016,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     else if (live.length && tgt === 'fighter') {
       // 防御力を持つアイテム（ゴルドリッター）を装備しているファイターへの攻撃は、
       // そのアイテムの防御力も超えないとダメージが入らない（公式Q327・Q323）
-      const guard = o.field.item && o.field.item.d.asMonster ? o.field.item : null;
+      const guard = o.field.item && (o.field.item.d.asMonster || o.field.item.transformed) ? o.field.item : null;
       const sp = live.reduce((s, c) => s + val(c, 'pow'), 0);
       if (guard && sp < val(guard, 'def')) {
         log(`攻撃力が足りない（${num(sp)} ＜ ${guard.d.name}の防御力 ${num(val(guard, 'def'))}）`);
@@ -7094,6 +13034,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
         if (broke && live.length >= 2) for (const s of [...p.sets]) if (s.d.onLinkKill) await setAbility(p, s, 'onLinkKill', /破壊された時/);
         // 「このカードの攻撃で相手のモンスターを破壊した時」の能力（騎竜 ハイペリオン）
         if (broke) for (const c of live) if (areaOf(c) && c.d.onDestroyHit) await later(p, () => autoFire(p, c, 'onDestroyHit', abilityText(c, /破壊した時/)));
+        if(broke&&live.some(x=>hAttr(x,'ヒーロー')))for(const s of fieldCards(p))if(s.d.onHeroKill)await later(p,()=>autoFire(p,s,'onHeroKill',abilityText(s,/破壊した時/),live));
+        if(broke)for(const t of live)for(const x of [...t.soul])if(x.d.onSoulKill)
+          await later(p,()=>autoFire(p,x,'onSoulKill',abilityText(x,/破壊した時/),t));
         // RD セブンレンジャー：君の場の《ヒーロー》の攻撃で相手モンスターを破壊した時
         if (broke) for (const c of [...fieldCards(p)]) if (c.d.onFellowDestroyHit && live.some(x => x !== c && x.d.attr.includes('ヒーロー')))
           await later(p, () => autoFire(p, c, 'onFellowDestroyHit', abilityText(c, /破壊した時/)));
@@ -7105,7 +13048,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (!G.battle.nullified && live.length && !G.over) {
       // ファイターへの攻撃でも、防御力を持つアイテムが『反撃』を得ていれば攻撃してきたモンスターを破壊する（公式Q326）
       const counterCard = tgt === 'fighter'
-        ? (o.field.item && o.field.item.d.asMonster ? o.field.item : null)
+        ? (o.field.item && (o.field.item.d.asMonster || o.field.item.transformed) ? o.field.item : null)
         : tgt;
       if (counterCard && areaOf(counterCard) && has(counterCard, '反撃')) {
         const cand = live.filter(c => c.d.type === 'monster' && areaOf(c) && val(c, 'def') <= val(counterCard, 'pow'));
@@ -7119,8 +13062,9 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     // ③3.3. ここで「バトル中」が終わる（「このバトル中」の強化も終わる）
     const cleanup = [...atk, ...(tgt !== 'fighter' ? [tgt] : []),
-      ...(tgt === 'fighter' && o.field.item && o.field.item.d.asMonster ? [o.field.item] : [])];
+      ...(tgt === 'fighter' && o.field.item && (o.field.item.d.asMonster || o.field.item.transformed) ? [o.field.item] : [])];
     // トマホーク・ドラゴン：バトル終了時に手札へ戻る
+    for (const c of cleanup) if(c?.d.afterCombat && areaOf(c) && !G.over) await autoFire(G.p[c.owner],c,'afterCombat',abilityText(c,/バトル終了時/));
     for (const c of cleanup) if (c && c.d.returnAfterBattle && areaOf(c)) toZone(c, G.p[c.owner].hand);
     for (const c of cleanup) if (c) c.bm = {};
     const b = G.battle;
@@ -7136,8 +13080,14 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     for (const t of [...after.filter(t => t.p === p), ...after.filter(t => t.p !== p)]) { if (G.over) return; await t.fn(); }
     // 「ダメージを受けた時」に使える【対抗】も、この「バトルの後」と同じタイミングなので、まとめて1回だけ聞く
     const prevTiming = timing;
-    if (b.defDamaged) timing = {kind: 'damage', phase: 'after', p: o, n: b.hitDamage || null, nValues: b.damageValues || null, dealtBy: p, byWeapon: b.atk.some(x => x.d.attr.includes('武器')), fromAttack: true};
-    try { if (!G.over) await counterTiming('バトルの後'); } finally { timing = prevTiming; }
+    if (b.defDamaged) timing = {kind: 'damage', phase: 'after', p: o, n: b.hitDamage || null, nValues: b.damageValues || null, dealtBy: p, master:b.atk.some(hMaster),byWeapon: b.atk.some(x => x.d.attr.includes('武器')), fromAttack: true};
+    G.afterFirst=G.attacks===1;
+    try {
+      if(!G.over&&b.defDamaged&&((timing.master&&p.hand.some(x=>x.d.id==='H-BT03/0120'))||(timing.byWeapon&&p.hand.some(x=>x.d.id==='H-BT04/0072')))){
+        const f=await askCounter(p,'ダメージを与えた時の対抗');if(f)await f();
+      }
+      if (!G.over) await counterTiming('バトルの後');
+    } finally { timing = prevTiming; G.afterFirst=false; }
     // バトル終了時に手札に戻る／デッキの下に置く（カードに書かれた能力なので、ほかの自動能力と同じく「能力発動」を出して【対抗】のタイミングを取る）
     const ending = [...new Set([...atk, ...(tgt !== 'fighter' && areaOf(tgt) ? [tgt] : [])])];
     for (const c of ending) {
@@ -7163,12 +13113,13 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     // ③4.3. プレイタイミング（スタンドしたカードがなければ、すぐ前のタイミングと同じなので省く）
     if (stood && !G.over) await counterTiming('スタンドの後');
+    if(G.endAttacks && G.phase==='attack' && !G.over){delete G.endAttacks;await nextPhase();}
   }
   // バトルの中身を1行で：攻撃しているカード（攻撃力・打撃力）→ 攻撃先
   function battleText() {
     const b = G.battle, live = b.atk.filter(areaOf), t = b.target;
     const pow = live.reduce((s, c) => s + val(c, 'pow'), 0), crit = live.reduce((s, c) => s + val(c, 'crit'), 0);
-    const guard = t === 'fighter' && b.def.field.item && b.def.field.item.d.asMonster ? b.def.field.item : null;
+    const guard = t === 'fighter' && b.def.field.item && (b.def.field.item.d.asMonster || b.def.field.item.transformed) ? b.def.field.item : null;
     const to = t === 'fighter'
       ? `${b.def.name}（ファイター${guard ? `／${guard.d.name} 防御力${num(val(guard, 'def'))}` : ''}）にダメージ${crit}`
       : areaOf(t) ? `${b.def.name}の${t.d.name}（防御力${num(val(t, 'def'))}）` : '（攻撃先なし）';
@@ -7238,25 +13189,39 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
   async function run(fn) {
     if (busy || G.over) return;
     busy = true;
-    try { await fn(); check(); } finally { busy = false; onChange(); }
+    try { await fn(); if(G.drawTriggers?.length)await flushEffectDraws(); check(); } finally { busy = false; onChange(); }
   }
   // そのカードを押したときに何ができるか。画面（tapCard）とボットの候補が同じ判断を使う。
   // kind: charge / hand / field / fieldCounter / info / attackAbility / select / deselect / attack
   function tapOptions(p, c) {
     const a = me();
+    if(p.drop.includes(c))return p===a&&G.phase==='main'&&c.d.dropAct?.can(p,c)
+      ?{kind:'hand',options:[{label:c.d.dropAct.label,value:()=>useAbility(p,c,c.d.dropAct)}]}:null;
     if (p === a && p.hand.includes(c)) {
       if (G.phase === 'charge') return {kind: 'charge'};
       const o = handOptions(p, c);
       return o.length ? {kind: 'hand', options: o} : null;
     }
     if (p === a && c.owner === p.i) {
+      const soulCounters=c.soul.filter(x=>x.d.soulCounter?.can(p,x)).map(x=>({label:x.d.soulCounter.label,soul:true,value:()=>useAbility(p,x,x.d.soulCounter)}));
+      if(hNeo(c))for(const x of c.soul)if(x.d.neoCounter?.can(p,x))soulCounters.push({label:x.d.neoCounter.label,soul:true,value:()=>useAbility(p,x,x.d.neoCounter)});
       const soul = c.soul.length ? `（ソウル：${c.soul.map(x => x.d.name).join('、')}）` : '';
       if (G.phase === 'main') {
-        const o = c.d.acts && !abilityOff(c) ? [...c.d.acts(p, c)] : [];
+        const o = c.d.acts && !abilityOff(c) ? [...c.d.acts(p, c),...soulCounters] : [...soulCounters];
         // 場のモンスターからも『変身』『搭乗』できる（公式キーワードの注記）
         if (c.d.type === 'monster' && (c.d.transform || c.d.ride) && !c.transformed
           && canPay(p, c.d.ride ? c.d.rideCost : c.d.transformCost, c))
           o.push({ label: `『${c.d.ride ? '搭乗' : '変身'}』`, value: () => transformOnField(p, c) });
+        for(const x of c.soul)if(x.d.weaponDouble&&hWeapon(p)&&c===p.field.item)
+          o.push({label:'ソウルを捨てて2回攻撃を付与',soul:true,value:()=>useAbility(p,x,{pay:()=>hMove(c.soul,p.drop,x),run:async()=>hMod(c,0,0,0,'2回攻撃')})});
+        if(hNeo(c)&&p.gauge.length>=2&&monsters(foe(p)).length)for(const x of c.soul)if(x.d.neoBreak)
+          o.push({label:'ソウルからゲージ2でモンスター破壊',soul:true,value:()=>useAbility(p,x,{pay:hFee(2),run:async()=>hKillOne(p,monsters(foe(p)))})});
+        if(hNeo(c)&&p.life<=6&&p.gauge.length)for(const x of c.soul)if(x.d.neoDouble)
+          o.push({label:'ソウルから2回攻撃を付与',soul:true,value:()=>useAbility(p,x,{pay:hFee(1),run:async()=>hMod(c,0,0,0,'2回攻撃')})});
+        if(c.transformed&&c.d.ride&&p.life<=6&&p.gauge.length&&c.soul.some(x=>x.d.soulDouble)){
+          const x=c.soul.find(x=>x.d.soulDouble);
+          o.push({label:'ソウルから2回攻撃を付与',soul:true,value:()=>useAbility(p,x,{pay:p=>pay(p,{gauge:1}),run:async()=>hMod(c,0,0,0,'2回攻撃')})});
+        }
         if (c.soulActs) o.push(...c.soulActs.filter(a => !a.can || a.can(p, c)));
         const so = soulUseOptions(p, c);
         if (so.length) o.push(...so);
@@ -7268,6 +13233,8 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       if (G.phase === 'final') {
         // ファイナルフェイズでも、自分のターンに使える【起動】能力（「君のターン中」）は押して使える
         const o = [];
+        o.push(...soulCounters);
+        if(c.d.fieldCounter?.can(p,c)&&!abilityOff(c))o.push({...c.d.fieldCounter,value:c.d.fieldCounter.run});
         if (c.d.counterAct && c.d.acts && !abilityOff(c)) o.push(...c.d.acts(p, c));
         if (c.soulActs) o.push(...c.soulActs.filter(x => !x.can || x.can(p, c)));
         const so = soulUseOptions(p, c);
@@ -7276,6 +13243,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
         if (c.soul.length) return {kind: 'info', soul};
         return null;
       }
+      if(G.phase==='attack'&&areaOf(c)==='set'&&c.d.fieldCounter?.can(p,c)&&!abilityOff(c))return {kind:'fieldCounter',options:[c.d.fieldCounter]};
       if (G.phase === 'attack' && areaOf(c) === 'set') {
         // アタックフェイズでも、手札の【対抗】と同じようにソウルのカードを使える
         const so = soulUseOptions(p, c);
@@ -7287,8 +13255,12 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
         // デイ・オブ・ザ・ドラゴンなどでモンスターは攻撃できない。武器が攻撃できる場合でも、
         // モンスターまで選べてしまわないように分けて判定する
         const noMonsterAttack = a.noAttack === G.turnNo && !fieldCards(a).some(x => x.d.ignoreNoAttack);
-        const canSelect = !c.rest && canAttack() && !(itemLike && a.field.center && !c.d.attackWithCenter)
+        const canSelect = !c.rest && canAttack() && !(itemLike && a.field.center && !ignoreOwnCenter(a,c))
           && !(c.d.type === 'monster' && noMonsterAttack);
+        if(soulCounters.length&&!G.sel.length)return {kind:'attackAbility',options:soulCounters,canSelect};
+        if(c.d.fieldCounter?.can(p,c)&&!abilityOff(c)&&!G.sel.length){
+          const a=c.d.fieldCounter;return {kind:'attackAbility',options:[{...a,value:a.run}],canSelect};
+        }
         if (c.d.actInAttack && c.d.acts && !abilityOff(c) && !G.sel.includes(c) && (c.rest || !G.sel.length)) {
           const o = c.d.acts(p, c);
           if (o.length) return {kind: 'attackAbility', options: o, canSelect};
@@ -7311,7 +13283,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (t.kind === 'charge') {
       const chargeYes = await ask(p, 'このカードをチャージする？', [{label: 'はい', value: true}, {label: 'いいえ', value: false}], false, c);
       if (!chargeYes) return;
-      remove(p.hand, c); p.gauge.push(c); draw(p, 1);
+      remove(p.hand, c); p.gauge.push(c); hGaugeAdded(p); draw(p, 1);if(G.drawTriggers?.length)await flushEffectDraws();
       log(`${p.name}：チャージ＆ドロー`); fx('phase', PN.charge); await nextPhase(); return;
     }
     if (t.kind === 'hand') { const f = await ask(p, c.d.name, t.options, true, c); if (f) await f();
@@ -7344,7 +13316,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       }
       if (f) {
         const opt = t.options.find(x => x.value === f);
-        if (opt) await useAbility(p, c, opt);
+        if(opt?.soul)await f();else if (opt) await useAbility(p, c, opt);
         else await useAbility(p, c, {run: f});
       }
       return;
@@ -7357,7 +13329,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (t.kind === 'attack') { await attack([...G.sel], c); return; }
   }
 
-  const findCard = uid => G.p.flatMap(p => [...p.hand, ...fieldCards(p)]).find(c => c.uid === uid);
+  const findCard = uid => G.p.flatMap(p => [...p.hand, ...fieldCards(p),...p.drop.filter(c=>c.d.dropAct)]).find(c => c.uid === uid);
 
   // 画面からの操作。pi はプレイヤー番号（0/1）
   // 再生がずれたときに気づくための、その時点の盤面のあらまし
@@ -7413,7 +13385,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     if (p !== me()) return;
     if (a.t === 'next') run(nextPhase);
     if (a.t === 'fighter' && G.phase === 'attack' && G.sel.length
-      && (!foe(p).field.center || G.sel.every(c => c.d.sneak || c.tm.sneak === G.turnNo))) run(() => attack([...G.sel], 'fighter'));
+      && (!foe(p).field.center || G.sel.every(hSneak))) run(() => attack([...G.sel], 'fighter'));
     if (a.t === 'card') { const c = findCard(a.uid); if (c) run(() => tapCard(p, c)); }
   }
 
@@ -7453,7 +13425,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     const b = G.battle;
     if (!b) return null;
     const atk = b.atk.filter(areaOf), t = b.target === 'fighter' ? null : b.target;
-    const guard = b.target === 'fighter' && b.def.field.item && b.def.field.item.d.asMonster ? b.def.field.item : null;
+    const guard = b.target === 'fighter' && b.def.field.item && (b.def.field.item.d.asMonster || b.def.field.item.transformed) ? b.def.field.item : null;
     return {by: b.att.i, atk: atk.map(cardView), pow: num(atk.reduce((s, c) => s + val(c, 'pow'), 0)), crit: atk.reduce((s, c) => s + val(c, 'crit'), 0),
       target: t && areaOf(t) ? cardView(t) : null, fighter: b.target === 'fighter' ? b.def.name : null, def: t && areaOf(t) ? val(t, 'def') : null,
       guard: guard ? cardView(guard) : null, guardDef: guard ? num(val(guard, 'def')) : null,
@@ -7477,7 +13449,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
       i: p.i, name: p.name, deckName: p.deckName, flag: p.flag, flagCard: flagView(p), life: p.life, deck: p.deck.length, gauge: p.gauge.length, handCount: p.hand.length,
       hand: p.i === pi ? p.hand.map(cardView) : null,
       deckRecipe: G.over && p.i === pi && p.startDeck ? p.startDeck.map(cardView) : null,
-      drop: p.drop.map(cardView), buddy: cardView(p.buddy), buddyCalled: p.buddyCalled,
+      drop: p.drop.map(c=>c.d.dropAct&&p.i===pi&&p===me()&&G.phase==='main'&&c.d.dropAct.can(p,c)?{...cardView(c),dropAction:c.d.dropAct.label}:cardView(c)), buddy: cardView(p.buddy), buddyCalled: p.buddyCalled,
       // 場のカードのソウルは表向きなので、どちらのプレイヤーからも中身を見られる。
       // 設置カードのソウルは裏向きなので、持ち主にだけ見せる（忍び巻物など）
       field: Object.fromEntries(Object.entries(p.field).map(([a, c]) => [a, c && cardView(c, true)])),
@@ -7487,7 +13459,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // ファイターの名前は、プレイヤーには「自分」「相手」、観戦者には「P1」「P2」と見せる
     const nameOf = i => pi === 0 || pi === 1 ? (i === pi ? '自分' : '相手') : `P${i + 1}`;
     const v = {
-      me: pi, turn: G.turn, turnNo: G.turnNo, phase: G.phase, over: G.over && G.over.i, sel: G.sel.map(c => c.uid), sneak: G.sel.length > 0 && G.sel.every(c => c.d.sneak || c.tm.sneak === G.turnNo),
+      me: pi, turn: G.turn, turnNo: G.turnNo, phase: G.phase, over: G.over && G.over.i, sel: G.sel.map(c => c.uid), sneak: G.sel.length > 0 && G.sel.every(hSneak),
       canAttack: canAttack(), canUndo: canUndo(pi), undoSeq, log: G.log.slice(0, 80), players: G.p.map(sideView),
       // 先読みの中の盤面だけに、勝率予測モデルの入力（相手の手札と、先攻か）を足す。画面に送る盤面には入れない
       ...(think && (pi === 0 || pi === 1) ? {foeHand: G.p[1 - pi].hand.map(c => c.d.name), isFirst: (G.turnNo % 2 === 1) === (G.turn === pi)} : {}),
@@ -7543,7 +13515,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     }
     const o = {}; seen.set(x, o);
     for (const k of Object.keys(x)) {
-      if (k === 'd') { o.d = (x.d && D[x.d.id]) || x.d; continue; }
+      if (k === 'd') { o.d = x.copyTurn ? x.d : (x.d && D[x.d.id]) || x.d; continue; }
       const y = x[k]; o[k] = y === null || typeof y !== 'object' ? y : cloneState(y, seen);
     }
     return o;
@@ -7594,7 +13566,7 @@ function createGame(onChange = () => {}, {castDelay = 1500, botSeat = -1, state 
     // この試合を再生するのに要るもの：種・ボットの席・全部の操作。G.seed0 は戻すで盤面を読み直しても残る
     // 演出の待ち時間を後から変える（再生画面：戻るときは待たずに打ち直し、そのあと進むときは演出を見せる）
     setCastDelay: ms => { castDelay = ms; },
-    replayLog: () => ({seed: G.seed0, botSeat, moves: moves ? moves.map(m => ({...m, a: {...m.a}})) : null}), get G() { return G; }, get busy() { return busy; }, pending, _: {D, mk, fingerprint, handOptions, counterOptions, canAttack, canUse, monsters, foe, fieldCards, me, destroy, leave, toZone, val, has, sizeOf, damage, attack, pay, discardHand, tapOptions, get timing() { return timing; }, set timing(v) { timing = v; }}};
+    replayLog: () => ({seed: G.seed0, saturday:G.saturday, botSeat, moves: moves ? moves.map(m => ({...m, a: {...m.a}})) : null}), get G() { return G; }, get busy() { return busy; }, pending, _: {D, mk, fingerprint, handOptions, counterOptions, canAttack, canUse, monsters, foe, fieldCards, me, destroy, leave, toZone, val, has, sizeOf, damage, attack, pay, discardHand, tapOptions, get timing() { return timing; }, set timing(v) { timing = v; }}};
 }
 
 module.exports = {createGame, DECKS, imgFile};
